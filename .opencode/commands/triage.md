@@ -2,11 +2,13 @@
 description: Triage rapide d'un binaire (protections, risques, outils disponibles)
 agent: jedi
 ---
-Charge le skill `jedi-re` et son guide `playbooks/triage.md`.
+Charge le skill `jedi-re`, `METHODOLOGY.md` et le guide `playbooks/triage.md`.
 
-Effectue le triage initial de la cible : $ARGUMENTS
+Effectue le triage structuré A/B/C de la cible : $ARGUMENTS
 
-1. Vérifie d'abord l'état de l'environnement avec `jedi_health` si nécessaire.
-2. Analyse la cible avec `jedi_triage_binary` (avec `includeProtectionSurface: true`).
-3. Si l'analyse lourde nécessite un outil absent localement, vérifie les workers Docker via `jedi_worker(list)`.
-4. Rend un résumé court en français : protections, points sensibles, outils manquants et meilleure prochaine action.
+1. Vérifie avec `jedi_triage_session(list_closures)` si la cible n'est pas déjà clôturée « saine », puis vérifie `jedi_health` si nécessaire.
+2. Démarre la session via `jedi_triage_session(start)` en choisissant `A` (Confiance-d'abord, défaut), `B` (Bruit-d'abord si binaire opaque) ou `C` (Impact-d'abord si fonction critique connue).
+3. En passe A étape 1 : cartographie la frontière de confiance (sans RAG ni registre FP/FN, verrouillés automatiquement) avec un **lot de 5 points d'entrée max** et leurs vrais noms métier, puis lance `jedi_triage_binary` (`includeProtectionSurface: true`).
+4. Valide le lot via `jedi_triage_session(advance)` (ou bascule vers `B`/`C` via `pivotTo` si le budget ou la clarté l'exige).
+5. Si rien ne ressort après analyse, lance `jedi_triage_session(sast_scan)` avant toute clôture « cible saine » (`close_clean`).
+6. Rend un résumé court en français : méthode utilisée, protections, lot d'entrées/points sensibles, outils manquants et prochaine action.

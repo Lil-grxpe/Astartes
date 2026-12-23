@@ -117,6 +117,11 @@
       "action": "jedi_worker",
       "resource": "*",
       "effect": "ask"
+    },
+    {
+      "action": "jedi_triage_session",
+      "resource": "*",
+      "effect": "allow"
     }
   ]
 }

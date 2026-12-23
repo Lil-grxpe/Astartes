@@ -82,7 +82,6 @@ function buildPwntoolsScript(params: {
 }): string {
   const offset = params.offset ?? 0;
   const popRdi = params.gadgets.gadgets.find((g) => /pop rdi\s*;\s*ret/i.test(g.instruction))?.address;
-  const ret = params.gadgets.gadgets.find((g) => /^ret$/i.test(g.instruction.trim()))?.address;
   const lines: string[] = [];
   lines.push('#!/usr/bin/env python3');
   lines.push('# Script de preuve généré par Jedi — à adapter (adresses PIE/canary) avant usage réel.');

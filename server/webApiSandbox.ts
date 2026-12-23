@@ -6,7 +6,6 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type {
   SupportedLanguage,
-  WebProbeFinding,
   WebProbeReport,
 } from '../src/types/audit.ts';
 import { buildSanitizedEnv, resolveSafePath, supportsLinuxUnshare } from './sandboxRunner.ts';

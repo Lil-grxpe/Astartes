@@ -107,12 +107,6 @@ function readUint16(bytes: Uint8Array, pos: number): number {
   return bytes[pos] | (bytes[pos + 1] << 8);
 }
 
-function readUint64Hex(bytes: Uint8Array, pos: number): string {
-  const lo = BigInt(readUint32(bytes, pos));
-  const hi = BigInt(readUint32(bytes, pos + 4));
-  return `0x${((hi << 32n) | lo).toString(16)}`;
-}
-
 function hexBytes(bytes: Uint8Array, start: number, len: number): string {
   const out: string[] = [];
   for (let i = 0; i < len && start + i < bytes.length; i++) {

@@ -6,7 +6,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import test from 'node:test';
 import { McpJobManager } from './jobs.ts';
-import { RE_PLAYBOOKS } from '../server/rePlaybooks.ts';
+import { PLAYBOOKS_VERSION, RE_PLAYBOOKS } from '../server/rePlaybooks.ts';
+import { runIndependentSastScan } from '../server/sastScanner.ts';
 import {
   EvidenceLedger,
   McpInputError,
@@ -142,7 +143,45 @@ test('playbooks: every RE_PLAYBOOKS entry has a matching detailed skill file', a
     const filePath = path.resolve('.opencode/skills/jedi-re/playbooks', `${pb.id}.md`);
     const content = await fs.readFile(filePath, 'utf8');
     assert.ok(content.includes(pb.id), `Playbook ${pb.id}.md must reference its id`);
+    assert.ok(content.includes(`v${PLAYBOOKS_VERSION}`), `Playbook ${pb.id}.md must carry version v${PLAYBOOKS_VERSION}`);
     assert.ok(skillIndex.includes(`playbooks/${pb.id}.md`), `SKILL.md must link playbooks/${pb.id}.md`);
+  }
+  const methodology = await fs.readFile(path.resolve('.opencode/skills/jedi-re/METHODOLOGY.md'), 'utf8');
+  assert.ok(methodology.includes(PLAYBOOKS_VERSION));
+});
+
+test('sast: independent pattern scanner detects risky constructs and ignores comments/node_modules', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-sast-'));
+  try {
+    await fs.writeFile(
+      path.join(dir, 'app.ts'),
+      `// eval("ignored comment")\nexport function run(x: string) { return eval(x); }\n`,
+      'utf8',
+    );
+    await fs.writeFile(
+      path.join(dir, 'loader.py'),
+      `import pickle\ndef load(b):\n    return pickle.loads(b)\n`,
+      'utf8',
+    );
+    await fs.writeFile(
+      path.join(dir, 'copy.c'),
+      `void f(char *dst, char *src) { strcpy(dst, src); }\n`,
+      'utf8',
+    );
+    const nm = path.join(dir, 'node_modules');
+    await fs.mkdir(nm);
+    await fs.writeFile(path.join(nm, 'ignored.js'), 'eval("should not appear");\n', 'utf8');
+
+    const report = await runIndependentSastScan({ targetPath: dir });
+    assert.equal(report.filesScanned, 3);
+    const ids = new Set(report.findings.map((f) => f.ruleId));
+    assert.ok(ids.has('js-eval'));
+    assert.ok(ids.has('py-unsafe-deser'));
+    assert.ok(ids.has('c-unsafe-buffer'));
+    assert.ok(report.findings.every((f) => !f.file.includes('node_modules')));
+    assert.equal(report.findings.filter((f) => f.ruleId === 'js-eval').length, 1);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -282,8 +321,8 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
     // 4. tools/list schema rigor
     const listRes = await client.request('tools/list');
     const tools = (listRes.result as { tools: Array<{ name: string; inputSchema: { additionalProperties?: boolean } }> }).tools;
-    assert.equal(tools.length, 18);
-    assert.equal(new Set(tools.map((t) => t.name)).size, 18);
+    assert.equal(tools.length, 19);
+    assert.equal(new Set(tools.map((t) => t.name)).size, 19);
     for (const tool of tools) {
       assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name} must forbid unknown keys`);
     }
@@ -317,6 +356,7 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
     assert.equal(healthPayload.readiness.filesystemLocked, true);
     assert.equal(healthPayload.readiness.allowedRootsSource, 'env');
     assert.equal(healthPayload.readiness.playbooksCount, RE_PLAYBOOKS.length);
+    assert.equal((healthPayload.readiness as { playbooksVersion?: string }).playbooksVersion, PLAYBOOKS_VERSION);
     assert.ok(Array.isArray(healthPayload.readiness.recommendations));
 
     // 6. Path confinement blocks reading /etc/passwd outside allowed root
@@ -499,6 +539,209 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
       job: { status: string };
     };
     assert.equal(workerCancelPayload.job.status, 'cancelled');
+
+    // 15b. A/B/C triage methodology: RAG sequential block, batch<=5, FP/FN, sast_scan, clean closure, pivot
+    const sastTarget = path.join(workDir, 'sast_sample.ts');
+    await fs.writeFile(sastTarget, 'export function bad(s: string) { return eval(s); }\n', 'utf8');
+
+    const startRes = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'start',
+        targetName: 'sample-api',
+        targetPath: sastTarget,
+        method: 'A',
+        budgetMinutes: 10,
+      },
+    });
+    assert.equal((startRes.result as { isError: boolean }).isError, false);
+    const startPayload = JSON.parse((startRes.result as { content: Array<{ text: string }> }).content[0].text) as {
+      session: { id: string; phase: string };
+      ragLocked: boolean;
+    };
+    assert.equal(startPayload.ragLocked, true);
+    assert.equal(startPayload.session.phase, 'trust_mapping');
+
+    // During Pass A step 1, both jedi_knowledge(search) and list_fp_fn MUST be blocked
+    const blockedRag = await client.request('tools/call', {
+      name: 'jedi_knowledge',
+      arguments: { action: 'search', query: 'eval' },
+    });
+    assert.equal((blockedRag.result as { isError: boolean }).isError, true);
+    const blockedRagPayload = JSON.parse((blockedRag.result as { content: Array<{ text: string }> }).content[0].text) as {
+      kind: string;
+    };
+    assert.equal(blockedRagPayload.kind, 'security_denied');
+
+    const blockedFpFn = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: { action: 'list_fp_fn' },
+    });
+    assert.equal((blockedFpFn.result as { isError: boolean }).isError, true);
+
+    // Reject >5 entry points in a single batch
+    const tooManyEntries = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'advance',
+        entryPoints: Array.from({ length: 6 }, (_, i) => ({ name: `ep${i}`, trustSignal: 'header' })),
+      },
+    });
+    assert.equal(tooManyEntries.error?.code, -32602);
+
+    // Reject advance with 0 entry points
+    const zeroEntries = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: { action: 'advance' },
+    });
+    assert.equal(zeroEntries.error?.code, -32602);
+
+    // Valid Pass A exit batch unlocks RAG and FP/FN registry
+    const advanceRes = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'advance',
+        entryPoints: [
+          { name: 'POST /api/eval', trustSignal: 'Bearer token requis', batch: 1 },
+        ],
+      },
+    });
+    assert.equal((advanceRes.result as { isError: boolean }).isError, false);
+    const advancePayload = JSON.parse((advanceRes.result as { content: Array<{ text: string }> }).content[0].text) as {
+      ragLocked: boolean;
+    };
+    assert.equal(advancePayload.ragLocked, false);
+
+    // Record an FP/FN entry and confirm it surfaces post-Pass A
+    const recFpFn = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'record_fp_fn',
+        fpFnKind: 'fp',
+        pattern: 'eval_demo',
+        reason: 'Exemple statique hors prod',
+        playbookId: 'xrefs',
+      },
+    });
+    assert.equal((recFpFn.result as { isError: boolean }).isError, false);
+
+    const unlockedRag = await client.request('tools/call', {
+      name: 'jedi_knowledge',
+      arguments: { action: 'search', query: 'eval_demo' },
+    });
+    assert.equal((unlockedRag.result as { isError: boolean }).isError, false);
+    const unlockedRagPayload = JSON.parse((unlockedRag.result as { content: Array<{ text: string }> }).content[0].text) as {
+      postPassAReadOnly: boolean;
+      fpFnHints: Array<{ pattern: string }>;
+    };
+    assert.equal(unlockedRagPayload.postPassAReadOnly, true);
+    assert.ok(unlockedRagPayload.fpFnHints.some((h) => h.pattern === 'eval_demo'));
+
+    // Log structured zone + pre/post RAG delta
+    const logRes = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'log',
+        zone: 'api-auth',
+        inputSummary: 'Header sans jeton',
+        rawOutcome: '401 attendu',
+        preRagNote: 'Contrôle présent',
+        postRagDelta: 'inchangé',
+      },
+    });
+    assert.equal((logRes.result as { isError: boolean }).isError, false);
+
+    // close_clean MUST be refused before independent sast_scan
+    const closeNoSast = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'close_clean',
+        coveredZones: ['api-auth', 'api-eval'],
+        humanReviewPoints: ['vérifier validation du jeton', 'vérifier parsing JSON'],
+      },
+    });
+    assert.equal(closeNoSast.error?.code, -32602);
+
+    // Run independent sast_scan
+    const sastRes = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: { action: 'sast_scan' },
+    });
+    assert.equal((sastRes.result as { isError: boolean }).isError, false);
+    const sastPayload = JSON.parse((sastRes.result as { content: Array<{ text: string }> }).content[0].text) as {
+      evidenceId: string;
+      report: { totalFindings: number };
+    };
+    assert.ok(sastPayload.evidenceId.startsWith('ev-'));
+    assert.ok(sastPayload.report.totalFindings >= 1);
+
+    // close_clean MUST be refused if sast findings exist without explicit disposition
+    const closeUnreviewed = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'close_clean',
+        coveredZones: ['api-auth', 'api-eval'],
+        humanReviewPoints: ['vérifier validation du jeton'],
+      },
+    });
+    assert.equal(closeUnreviewed.error?.code, -32602);
+
+    // close_clean succeeds with disposition + humanReviewPoints + export
+    const closeOk = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'close_clean',
+        coveredZones: ['api-auth', 'api-eval'],
+        sastDisposition: 'false_positives_reviewed',
+        humanReviewPoints: ['vérifier validation du jeton', 'vérifier gestion d’erreur eval'],
+        exportDir,
+      },
+    });
+    assert.equal((closeOk.result as { isError: boolean }).isError, false);
+    const closeOkPayload = JSON.parse((closeOk.result as { content: Array<{ text: string }> }).content[0].text) as {
+      closed: boolean;
+      closure: { id: string; exportPath: string };
+    };
+    assert.equal(closeOkPayload.closed, true);
+    assert.ok((await fs.stat(closeOkPayload.closure.exportPath)).size > 0);
+
+    const closuresRes = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: { action: 'list_closures', targetName: 'sample-api' },
+    });
+    assert.equal((closuresRes.result as { isError: boolean }).isError, false);
+    const closuresPayload = JSON.parse((closuresRes.result as { content: Array<{ text: string }> }).content[0].text) as {
+      closures: Array<{ id: string }>;
+    };
+    assert.ok(closuresPayload.closures.some((c) => c.id === closeOkPayload.closure.id));
+
+    // Pivot A -> B test
+    const pivotStart = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: { action: 'start', targetName: 'opaque-bin', method: 'A' },
+    });
+    const pivotStartPayload = JSON.parse((pivotStart.result as { content: Array<{ text: string }> }).content[0].text) as {
+      session: { id: string };
+    };
+    const pivotRes = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'advance',
+        sessionId: pivotStartPayload.session.id,
+        pivotTo: 'B',
+        reason: 'Binaire obfusqué, frontière invisible',
+      },
+    });
+    assert.equal((pivotRes.result as { isError: boolean }).isError, false);
+    const pivotPayload = JSON.parse((pivotRes.result as { content: Array<{ text: string }> }).content[0].text) as {
+      pivoted: boolean;
+      ragLocked: boolean;
+      session: { method: string; pivotHistory: Array<{ from: string; to: string }> };
+    };
+    assert.equal(pivotPayload.pivoted, true);
+    assert.equal(pivotPayload.ragLocked, false);
+    assert.equal(pivotPayload.session.method, 'B');
+    assert.equal(pivotPayload.session.pivotHistory.length, 1);
 
     // 16. Restart MCP server against same JEDI_STORE_DIR and verify SQLite evidence persists!
     await client.close();

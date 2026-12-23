@@ -1,4 +1,4 @@
-# Playbook `protections` — Protections et packers (lecture seule)
+# Playbook `protections` (v2.0.0) — Protections et packers (lecture seule)
 
 ## Quand l'utiliser
 Suspicion de compression, obfuscation, anti-debug ou VM protectrice (UPX, entropie élevée, sections inhabituelles).

@@ -152,14 +152,13 @@ test('saveAtlasProject preserves existing full display graph when preserveDispla
   }
 });
 
-test('pruneOrphanArtifacts tracks structured JSON references including chat attachments', async () => {
+test('pruneOrphanArtifacts tracks structured JSON references across atlas, audits, and workers', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-prune-test-'));
   const store = new JediStore(tmpDir);
   try {
     const artAtlas = store.saveBinaryArtifactFromBuffer(Buffer.from('atlas-bin'), 'atlas.bin');
     const artAudit = store.saveBinaryArtifactFromBuffer(Buffer.from('audit-bin'), 'audit.bin');
     const artWorker = store.saveBinaryArtifactFromBuffer(Buffer.from('worker-bin'), 'worker.bin');
-    const artChat = store.saveBinaryArtifactFromBuffer(Buffer.from('chat-bin'), 'chat.bin');
     const artOrphan = store.saveBinaryArtifactFromBuffer(Buffer.from('orphan-bin'), 'orphan.bin');
 
     store.saveAtlasProject({
@@ -202,22 +201,6 @@ test('pruneOrphanArtifacts tracks structured JSON references including chat atta
       executionPayload: { artifactId: artWorker.id },
     });
 
-    const thread = store.createChatThread('Artifact reference check');
-    store.appendChatMessage({
-      threadId: thread.id,
-      role: 'user',
-      content: 'Attach binary for analysis',
-      attachments: [
-        {
-          id: 'att-1',
-          kind: 'binary',
-          name: 'chat.bin',
-          sizeBytes: 8,
-          binaryArtifactId: artChat.id,
-        },
-      ],
-    });
-
     const res = store.pruneOrphanArtifacts(0);
     assert.equal(res.deletedCount, 1);
     assert.equal(res.freedBytes, artOrphan.sizeBytes);
@@ -225,7 +208,6 @@ test('pruneOrphanArtifacts tracks structured JSON references including chat atta
     assert.ok(store.getBinaryArtifact(artAtlas.id));
     assert.ok(store.getBinaryArtifact(artAudit.id));
     assert.ok(store.getBinaryArtifact(artWorker.id));
-    assert.ok(store.getBinaryArtifact(artChat.id));
     assert.equal(store.getBinaryArtifact(artOrphan.id), null);
   } finally {
     store.close();

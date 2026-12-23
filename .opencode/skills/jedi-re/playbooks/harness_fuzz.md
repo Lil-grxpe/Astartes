@@ -1,4 +1,4 @@
-# Playbook `harness_fuzz` — Fuzzing guidé par couverture
+# Playbook `harness_fuzz` (v2.0.0) — Fuzzing guidé par couverture
 
 ## Quand l'utiliser
 Tester massivement un parseur, une fonction métier ou un binaire avec des entrées mutées automatiquement.

@@ -1,4 +1,4 @@
-# Playbook `decompile` — Décompilation ciblée
+# Playbook `decompile` (v2.0.0) — Décompilation ciblée
 
 ## Quand l'utiliser
 Comprendre une fonction précise sans noyer le contexte avec tout le binaire.
@@ -10,7 +10,8 @@ Comprendre une fonction précise sans noyer le contexte avec tout le binaire.
 ## Étapes
 1. Cibler uniquement les fonctions identifiées par le triage ou `xrefs`.
 2. Relever la structure de pile, les appelants/appelés et les chaînes référencées.
-3. Suivre les tâches longues avec `jedi_job` ou `jedi_worker(wait)`.
+3. Conserver des noms métier fidèles (ne pas anonymiser pendant un audit réel ; la rotation de noms est réservée aux évaluations).
+4. Suivre les tâches longues avec `jedi_job` ou `jedi_worker(wait)`.
 
 ## Preuve attendue
 Pseudo-code de la fonction cible avec ses appelants/appelés et zones mémoire manipulées.

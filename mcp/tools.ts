@@ -28,7 +28,13 @@ import {
   triageBinaryPwn,
 } from '../server/pwnBridge.ts';
 import { getReKnowledgeBase } from '../server/reKnowledgeBase.ts';
-import { RE_PLAYBOOKS, selectRePlaybooks } from '../server/rePlaybooks.ts';
+import {
+  PLAYBOOKS_CHANGELOG,
+  PLAYBOOKS_VERSION,
+  RE_PLAYBOOKS,
+  selectRePlaybooks,
+} from '../server/rePlaybooks.ts';
+import { runIndependentSastScan } from '../server/sastScanner.ts';
 import { exportVerifiedTrajectoriesJsonl } from '../server/reTrajectoryEval.ts';
 import { replayExploitRemote } from '../server/remoteTarget.ts';
 import { supportsLinuxUnshare, verifyPatchInSandbox } from '../server/sandboxRunner.ts';
@@ -152,6 +158,52 @@ export function createJediMcpTools(ctx: {
   jobs: McpJobManager;
 }): McpToolSpec[] {
   const { ledger, jobs } = ctx;
+  let activeTriageSessionId: string | null = null;
+
+  const resolveTriageSession = (explicitId?: string) => {
+    const store = getJediStore();
+    if (explicitId) {
+      const s = store.getTriageSession(explicitId);
+      if (!s) {
+        throw new McpInputError(`Session de triage introuvable : ${explicitId}`);
+      }
+      return s;
+    }
+    if (activeTriageSessionId) {
+      const s = store.getTriageSession(activeTriageSessionId);
+      if (s && s.phase !== 'closed_clean') return s;
+      activeTriageSessionId = null;
+    }
+    return null;
+  };
+
+  const computeBudgetState = (session: {
+    method: 'A' | 'B' | 'C';
+    phase: string;
+    budgetMinutes: number;
+    phaseStartedAt: string;
+  }) => {
+    const elapsedMs = Math.max(0, Date.now() - Date.parse(session.phaseStartedAt));
+    const elapsedMinutes = Math.round((elapsedMs / 60_000) * 100) / 100;
+    const remainingMinutes = Math.round(Math.max(0, session.budgetMinutes - elapsedMinutes) * 100) / 100;
+    const budgetExceeded = elapsedMinutes > session.budgetMinutes && session.phase !== 'closed_clean';
+    const suggestedPivot: 'B' | 'C' | null =
+      budgetExceeded && session.method === 'A' && session.phase === 'trust_mapping' ? 'B' : null;
+    return { elapsedMinutes, remainingMinutes, budgetExceeded, suggestedPivot };
+  };
+
+  const assertRagAllowed = (explicitSessionId?: string) => {
+    const session = resolveTriageSession(explicitSessionId);
+    if (session && session.method === 'A' && session.phase === 'trust_mapping') {
+      throw new McpSecurityError(
+        `Isolation séquentielle active (session ${session.id}) : la base de connaissances et le registre FP/FN ` +
+          `sont verrouillés pendant la cartographie de confiance (Passe A, étape 1). ` +
+          `Validez d’abord votre lot de points d’entrée via jedi_triage_session(action: "advance") ` +
+          `ou basculez en méthode B/C avant d’interroger le RAG.`,
+      );
+    }
+    return session;
+  };
 
   return [
     {
@@ -234,6 +286,8 @@ export function createJediMcpTools(ctx: {
             workerCapabilities,
             controlUrlConfigured: Boolean((process.env.JEDI_CONTROL_URL ?? '').trim()),
             playbooksCount: RE_PLAYBOOKS.length,
+            playbooksVersion: PLAYBOOKS_VERSION,
+            activeTriageSessionId,
             recommendations,
           },
           isolation: {
@@ -1460,6 +1514,7 @@ export function createJediMcpTools(ctx: {
           limit: { type: 'integer', minimum: 1, maximum: 30 },
           filePath: { type: 'string' },
           tags: { type: 'array', items: { type: 'string' } },
+          sessionId: { type: 'string', description: 'Session de triage optionnelle pour vérifier le déblocage séquentiel du RAG.' },
         },
         required: ['action'],
         additionalProperties: false,
@@ -1467,7 +1522,7 @@ export function createJediMcpTools(ctx: {
       handler: async (args) => {
         assertNoUnknownKeys(
           args,
-          new Set(['action', 'query', 'category', 'limit', 'filePath', 'tags']),
+          new Set(['action', 'query', 'category', 'limit', 'filePath', 'tags', 'sessionId']),
           'jedi_knowledge',
         );
         const action = readRequiredString(args, 'action', 32) as
@@ -1478,20 +1533,25 @@ export function createJediMcpTools(ctx: {
           | 'list_evidence'
           | 'playbooks';
         const limit = readOptionalInt(args, 'limit', 1, 30) ?? 5;
+        const sessionId = readOptionalString(args, 'sessionId', 128);
 
         if (action === 'playbooks') {
           const query = readOptionalString(args, 'query', 300);
           const selected = query ? selectRePlaybooks(query, limit) : RE_PLAYBOOKS;
           return {
             ok: true,
+            version: PLAYBOOKS_VERSION,
+            changelog: PLAYBOOKS_CHANGELOG,
             totalPlaybooks: RE_PLAYBOOKS.length,
             playbooks: selected.map((p) => ({
               id: p.id,
+              version: p.version,
               title: p.title,
               tools: p.tools,
               steps: p.steps,
               proofCriteria: p.proofCriteria,
               stopRule: p.stopRule,
+              pivotRule: p.pivotRule ?? null,
               skillFile: `.opencode/skills/jedi-re/playbooks/${p.id}.md`,
             })),
           };
@@ -1537,13 +1597,29 @@ export function createJediMcpTools(ctx: {
           return { ok: true, imported, totalEntries: kb.count() };
         }
 
+        // Enforce sequential RAG isolation during Pass A trust-boundary mapping.
+        const session = assertRagAllowed(sessionId);
         const query = readRequiredString(args, 'query', 300);
         const hits = kb.search({
           query,
           category: readOptionalString(args, 'category', 64),
           limit,
         });
-        return { ok: true, totalEntries: kb.count(), hits };
+        const fpFnHints = getJediStore().listTriageFpFn({
+          query,
+          limit: Math.min(limit, 5),
+        });
+        return {
+          ok: true,
+          postPassAReadOnly: true,
+          sessionId: session?.id ?? null,
+          totalEntries: kb.count(),
+          hits,
+          fpFnHints,
+          ragReminder: session
+            ? 'Lecture seule post-Passe A : comparez votre hypothèse initiale avec ces fiches et notez en 1 ligne via jedi_triage_session(log) si votre avis change (postRagDelta).'
+            : 'Lecture seule : utilisez jedi_triage_session(start) pour activer le blocage automatique pendant une cartographie Passe A.',
+        };
       },
     },
 
@@ -1588,6 +1664,10 @@ export function createJediMcpTools(ctx: {
             },
           },
           exportDir: { type: 'string', description: 'Dossier optionnel pour écrire rapport.md, rapport.sarif.json et rapport.junit.xml.' },
+          triageSessionId: { type: 'string', description: 'Identifiant optionnel de la session de triage A/B/C.' },
+          method: { type: 'string', enum: ['A', 'B', 'C'], description: 'Méthode utilisée (A Confiance, B Bruit, C Impact).' },
+          preRagNote: { type: 'string', description: 'Hypothèse brute en 1 ligne avant interrogation du RAG.' },
+          postRagDelta: { type: 'string', description: 'Écart éventuel en 1 ligne après RAG (ex: inchangé / révisé : raison).' },
         },
         required: ['projectName', 'targetFunction', 'executiveSummary', 'bugs'],
         additionalProperties: false,
@@ -1595,13 +1675,28 @@ export function createJediMcpTools(ctx: {
       handler: async (args) => {
         assertNoUnknownKeys(
           args,
-          new Set(['projectName', 'targetFunction', 'language', 'executiveSummary', 'bugs', 'exportDir']),
+          new Set([
+            'projectName',
+            'targetFunction',
+            'language',
+            'executiveSummary',
+            'bugs',
+            'exportDir',
+            'triageSessionId',
+            'method',
+            'preRagNote',
+            'postRagDelta',
+          ]),
           'jedi_save_report',
         );
         const projectName = readRequiredString(args, 'projectName', 160);
         const targetFunction = readRequiredString(args, 'targetFunction', 160);
         const language = (readOptionalEnum(args, 'language', VALID_ALL_LANGUAGES) ?? 'binary') as SupportedLanguage;
         const executiveSummary = readRequiredString(args, 'executiveSummary', 2000);
+        const triageSessionId = readOptionalString(args, 'triageSessionId', 128);
+        const triageMethod = readOptionalEnum(args, 'method', ['A', 'B', 'C'] as const);
+        const preRagNote = readOptionalString(args, 'preRagNote', 500);
+        const postRagDelta = readOptionalString(args, 'postRagDelta', 500);
         const rawBugs = args.bugs;
         if (!Array.isArray(rawBugs) || rawBugs.length === 0) {
           throw new McpInputError('Le tableau "bugs" doit contenir au moins un élément.');
@@ -1697,7 +1792,15 @@ export function createJediMcpTools(ctx: {
           providerId: 'opencode-mcp',
           modelId: 'external-agent',
           targetFunction,
-          suspicionNotes: 'Rapport enregistré via OpenCode + MCP Jedi avec preuves vérifiées.',
+          suspicionNotes: [
+            'Rapport enregistré via OpenCode + MCP Jedi avec preuves vérifiées.',
+            triageMethod ? `Méthode triage : ${triageMethod}` : '',
+            triageSessionId ? `Session triage : ${triageSessionId}` : '',
+            preRagNote ? `Pré-RAG : ${preRagNote}` : '',
+            postRagDelta ? `Delta post-RAG : ${postRagDelta}` : '',
+          ]
+            .filter(Boolean)
+            .join(' | '),
           sourceCode: '',
           architectureRaw: '',
           parsedArchitecture: { rawInput: '', nodes: [], edges: [] },
@@ -1740,6 +1843,23 @@ export function createJediMcpTools(ctx: {
         };
 
         getJediStore().saveAuditRun(run);
+        if (triageSessionId) {
+          const ts = getJediStore().getTriageSession(triageSessionId);
+          if (ts) {
+            getJediStore().addTriageLog({
+              id: `tl-${crypto.randomBytes(6).toString('hex')}`,
+              sessionId: ts.id,
+              method: triageMethod ?? ts.method,
+              phase: ts.phase,
+              zone: targetFunction,
+              inputSummary: `Rapport ${projectName} (${verifiedBugs.length} bug(s) prouvé(s))`,
+              rawOutcome: verifiedBugs.map((b) => b.title).join('; '),
+              preRagNote: preRagNote ?? null,
+              postRagDelta: postRagDelta ?? null,
+              evidenceId: verifiedBugs[0]?.testId ?? null,
+            });
+          }
+        }
 
         const md = formatBugReportMarkdown(run);
         const sarif = formatSarifReport(run);
@@ -2191,6 +2311,526 @@ export function createJediMcpTools(ctx: {
           onlineWorkers,
           ...(onlineWorkers === 0
             ? { warning: 'Aucun worker Docker en ligne : lancez npm run docker:up pour exécuter cette tâche.' }
+            : {}),
+        };
+      },
+    },
+
+    {
+      name: 'jedi_triage_session',
+      description:
+        'Pilote la méthode de triage A/B/C (Confiance-d’abord par lots de 5, Bruit-d’abord, Impact-d’abord) : verrouillage séquentiel du RAG pendant la passe A étape 1, budget temps avec conseil de bascule, journalisation structurée, scan indépendant SAST/motifs, registre FP/FN et clôture formelle « cible saine ».',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: [
+              'start',
+              'status',
+              'advance',
+              'log',
+              'sast_scan',
+              'record_fp_fn',
+              'list_fp_fn',
+              'close_clean',
+              'list_closures',
+            ],
+          },
+          sessionId: { type: 'string', description: 'Identifiant de session (défaut: session active).' },
+          targetName: { type: 'string', description: 'Nom de la cible.' },
+          targetPath: { type: 'string', description: 'Fichier ou dossier autorisé (pour start ou sast_scan).' },
+          method: { type: 'string', enum: ['A', 'B', 'C'], description: 'A (Confiance-d’abord), B (Bruit-d’abord), C (Impact-d’abord).' },
+          pivotTo: { type: 'string', enum: ['A', 'B', 'C'], description: 'Nouvelle méthode lors d’une bascule (action=advance).' },
+          batchSize: { type: 'integer', minimum: 1, maximum: 5, description: 'Taille d’un lot de points d’entrée (défaut et max: 5).' },
+          budgetMinutes: { type: 'integer', minimum: 1, maximum: 120, description: 'Budget temps par passe en minutes (défaut: 15).' },
+          modelName: { type: 'string', description: 'Nom du modèle sollicité (pour traçabilité).' },
+          entryPoints: {
+            type: 'array',
+            description: 'Points d’entrée non fiables du lot courant (max 5 par appel) avec leur indicateur de confiance.',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                trustSignal: { type: 'string' },
+                batch: { type: 'integer', minimum: 1, maximum: 100 },
+              },
+              required: ['name', 'trustSignal'],
+              additionalProperties: false,
+            },
+          },
+          zone: { type: 'string', description: 'Zone ou module couvert (ex: auth, parser-json, api-admin).' },
+          inputSummary: { type: 'string', description: 'Résumé de l’entrée testée (pour log).' },
+          rawOutcome: { type: 'string', description: 'Sortie ou constat brut (pour log).' },
+          preRagNote: { type: 'string', description: 'Hypothèse initiale avant RAG (1 ligne).' },
+          postRagDelta: { type: 'string', description: 'Comparaison après RAG (1 ligne : inchangé / révisé : raison).' },
+          evidenceId: { type: 'string', description: 'Preuve optionnelle liée au log ou au registre FP/FN.' },
+          fpFnKind: { type: 'string', enum: ['fp', 'fn'], description: 'fp (faux positif) ou fn (faux négatif).' },
+          pattern: { type: 'string', description: 'Motif court concerné par le FP/FN.' },
+          reason: { type: 'string', description: 'Explication du pivot ou du FP/FN.' },
+          playbookId: { type: 'string', description: 'Identifiant du playbook concerné par un FP/FN.' },
+          query: { type: 'string', description: 'Filtre texte optionnel pour list_fp_fn.' },
+          maxFiles: { type: 'integer', minimum: 1, maximum: 300 },
+          maxFindings: { type: 'integer', minimum: 1, maximum: 200 },
+          coveredZones: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Zones couvertes confirmées avant clôture « cible saine ».',
+          },
+          humanReviewPoints: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '2–3 points jugés « sensibles mais propres » à faire relire par un humain avant clôture.',
+          },
+          sastDisposition: {
+            type: 'string',
+            enum: ['clean', 'false_positives_reviewed'],
+            description: 'Obligatoire pour close_clean si sast_scan a remonté des alertes à écarter.',
+          },
+          notes: { type: 'string', description: 'Notes finales optionnelles pour close_clean.' },
+          exportDir: { type: 'string', description: 'Dossier autorisé optionnel pour exporter la fiche de clôture Markdown.' },
+          limit: { type: 'integer', minimum: 1, maximum: 100 },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set([
+            'action',
+            'sessionId',
+            'targetName',
+            'targetPath',
+            'method',
+            'pivotTo',
+            'batchSize',
+            'budgetMinutes',
+            'modelName',
+            'entryPoints',
+            'zone',
+            'inputSummary',
+            'rawOutcome',
+            'preRagNote',
+            'postRagDelta',
+            'evidenceId',
+            'fpFnKind',
+            'pattern',
+            'reason',
+            'playbookId',
+            'query',
+            'maxFiles',
+            'maxFindings',
+            'coveredZones',
+            'humanReviewPoints',
+            'sastDisposition',
+            'notes',
+            'exportDir',
+            'limit',
+          ]),
+          'jedi_triage_session',
+        );
+        const action = readRequiredString(args, 'action', 24) as
+          | 'start'
+          | 'status'
+          | 'advance'
+          | 'log'
+          | 'sast_scan'
+          | 'record_fp_fn'
+          | 'list_fp_fn'
+          | 'close_clean'
+          | 'list_closures';
+        const store = getJediStore();
+        const explicitSessionId = readOptionalString(args, 'sessionId', 128);
+
+        const parseEntryPoints = (raw: unknown): Array<{ name: string; trustSignal: string; batch?: number }> => {
+          if (raw === undefined || raw === null) return [];
+          if (!Array.isArray(raw)) {
+            throw new McpInputError('Le paramètre "entryPoints" doit être un tableau.');
+          }
+          if (raw.length > 5) {
+            throw new McpInputError(
+              'Maximum 5 points d’entrée par lot (traitez les autres points dans un lot suivant après validation).',
+            );
+          }
+          return raw.map((item, idx) => {
+            if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+              throw new McpInputError(`entryPoints[${idx}] invalide.`);
+            }
+            const obj = item as Record<string, unknown>;
+            assertNoUnknownKeys(obj, new Set(['name', 'trustSignal', 'batch']), `entryPoints[${idx}]`);
+            const name = readRequiredString(obj, 'name', 200);
+            const trustSignal = readRequiredString(obj, 'trustSignal', 300);
+            const batch = readOptionalInt(obj, 'batch', 1, 100);
+            return { name, trustSignal, ...(batch !== undefined ? { batch } : {}) };
+          });
+        };
+
+        if (action === 'start') {
+          const targetName = readRequiredString(args, 'targetName', 160);
+          const rawTargetPath = readOptionalString(args, 'targetPath', 4096);
+          const targetPath = rawTargetPath
+            ? assertSafeInputPath(rawTargetPath, { label: 'cible triage', mustExist: true })
+            : null;
+          const method = readOptionalEnum(args, 'method', ['A', 'B', 'C'] as const) ?? 'A';
+          const batchSize = readOptionalInt(args, 'batchSize', 1, 5) ?? 5;
+          const budgetMinutes = readOptionalInt(args, 'budgetMinutes', 1, 120) ?? 15;
+          const modelName = readOptionalString(args, 'modelName', 120) ?? null;
+          const entryPoints = parseEntryPoints(args.entryPoints);
+          const initialPhase = method === 'A' ? 'trust_mapping' : 'parallel_analysis';
+          const sessionId = `ts-${crypto.randomBytes(6).toString('hex')}`;
+          const session = store.createTriageSession({
+            id: sessionId,
+            targetName,
+            targetPath,
+            method,
+            phase: initialPhase,
+            batchSize,
+            budgetMinutes,
+            modelName,
+            entryPoints,
+          });
+          activeTriageSessionId = session.id;
+          const existingClosures = store.listTriageCleanClosures({ targetName, limit: 3 });
+          return {
+            ok: true,
+            session,
+            ragLocked: initialPhase === 'trust_mapping',
+            playbooksVersion: PLAYBOOKS_VERSION,
+            previousCleanClosures: existingClosures,
+            guidance:
+              initialPhase === 'trust_mapping'
+                ? 'Méthode A (Confiance-d’abord) démarrée : la base de connaissances et le registre FP/FN sont verrouillés. ' +
+                  `Listez un premier lot de ${batchSize} points d’entrée max avec leur indicateur de confiance (sans anonymiser les vrais noms), ` +
+                  'puis appelez jedi_triage_session(advance).'
+                : `Méthode ${method} démarrée (${method === 'B' ? 'Bruit-d’abord' : 'Impact-d’abord'}). ` +
+                  'Pensez à consigner vos constats (log) et à exécuter sast_scan avant toute clôture « cible saine ».',
+          };
+        }
+
+        if (action === 'list_closures') {
+          const targetName = readOptionalString(args, 'targetName', 160);
+          const limit = readOptionalInt(args, 'limit', 1, 100) ?? 20;
+          return {
+            ok: true,
+            closures: store.listTriageCleanClosures({ targetName, limit }),
+          };
+        }
+
+        if (action === 'record_fp_fn') {
+          const kind = readRequiredString(args, 'fpFnKind', 8) as 'fp' | 'fn';
+          if (kind !== 'fp' && kind !== 'fn') {
+            throw new McpInputError('Le paramètre "fpFnKind" doit valoir "fp" ou "fn".');
+          }
+          const session = resolveTriageSession(explicitSessionId);
+          const targetName = readOptionalString(args, 'targetName', 160) ?? session?.targetName;
+          if (!targetName) {
+            throw new McpInputError('Indiquez "targetName" (ou démarrez une session active).');
+          }
+          const pattern = readRequiredString(args, 'pattern', 300);
+          const reason = readRequiredString(args, 'reason', 1000);
+          const playbookId = readOptionalString(args, 'playbookId', 64) ?? null;
+          const evidenceId = readOptionalString(args, 'evidenceId', 64) ?? null;
+          const record = store.addTriageFpFn({
+            id: `ff-${crypto.randomBytes(6).toString('hex')}`,
+            kind,
+            targetName,
+            pattern,
+            reason,
+            playbookId,
+            playbookVersion: PLAYBOOKS_VERSION,
+            evidenceId,
+          });
+          return {
+            ok: true,
+            record,
+            note: 'Enregistré dans le registre FP/FN (accessible en lecture seule uniquement après la passe A étape 1).',
+          };
+        }
+
+        if (action === 'list_fp_fn') {
+          // Strict anti-contamination: FP/FN registry is also blocked during Pass A step 1.
+          assertRagAllowed(explicitSessionId);
+          const rawKind = readOptionalEnum(args, 'fpFnKind', ['fp', 'fn'] as const);
+          const query = readOptionalString(args, 'query', 200);
+          const limit = readOptionalInt(args, 'limit', 1, 100) ?? 20;
+          return {
+            ok: true,
+            postPassAReadOnly: true,
+            entries: store.listTriageFpFn({ kind: rawKind, query, limit }),
+          };
+        }
+
+        if (action === 'sast_scan') {
+          const session = resolveTriageSession(explicitSessionId);
+          const rawTargetPath = readOptionalString(args, 'targetPath', 4096) ?? session?.targetPath ?? undefined;
+          if (!rawTargetPath) {
+            throw new McpInputError('Indiquez "targetPath" (fichier ou dossier autorisé) pour sast_scan.');
+          }
+          const safePath = assertSafeInputPath(rawTargetPath, {
+            label: 'cible sast_scan',
+            mustExist: true,
+          });
+          const report = await runIndependentSastScan({
+            targetPath: safePath,
+            maxFiles: readOptionalInt(args, 'maxFiles', 1, 300),
+            maxFindings: readOptionalInt(args, 'maxFindings', 1, 200),
+          });
+          const evidence = ledger.record({
+            tool: 'jedi_triage_session:sast_scan',
+            command: `sast_scan ${path.basename(safePath)}`,
+            stdout: JSON.stringify({
+              filesScanned: report.filesScanned,
+              totalFindings: report.totalFindings,
+              bySeverity: report.bySeverity,
+              findings: report.findings.slice(0, 30),
+            }),
+            exitCode: report.totalFindings > 0 ? 1 : 0,
+            networkIsolated: true,
+          });
+          if (session && session.phase !== 'closed_clean') {
+            const summary = `${report.filesScanned} fichier(s), ${report.totalFindings} alerte(s) (crit:${report.bySeverity.critique}, el:${report.bySeverity.elevee}, moy:${report.bySeverity.moyenne})`;
+            store.updateTriageSession(session.id, {
+              sastEvidenceId: evidence.id,
+              sastSummary: summary,
+              sastFindingsCount: report.totalFindings,
+            });
+          }
+          return {
+            ok: true,
+            evidenceId: evidence.id,
+            outputSha256: evidence.outputSha256,
+            sessionId: session?.id ?? null,
+            report,
+          };
+        }
+
+        // Remaining actions require an existing session.
+        const session = resolveTriageSession(explicitSessionId);
+        if (!session) {
+          throw new McpInputError(
+            'Aucune session de triage active. Lancez d’abord jedi_triage_session(action: "start").',
+          );
+        }
+
+        if (action === 'status') {
+          const budget = computeBudgetState(session);
+          const logs = store.listTriageLogs(session.id, 30);
+          return {
+            ok: true,
+            session,
+            ragLocked: session.method === 'A' && session.phase === 'trust_mapping',
+            budget,
+            logsCount: logs.length,
+            recentLogs: logs.slice(-10),
+            ...(budget.suggestedPivot
+              ? {
+                  warning:
+                    `Budget temps dépassé (${budget.elapsedMinutes}/${session.budgetMinutes} min) en passe A. ` +
+                    `Basculez vers la méthode ${budget.suggestedPivot} ou C via jedi_triage_session(action: "advance", pivotTo: "${budget.suggestedPivot}", reason: "...").`,
+                }
+              : {}),
+          };
+        }
+
+        if (action === 'advance') {
+          if (session.phase === 'closed_clean') {
+            throw new McpInputError('Cette session est déjà clôturée « cible saine ».');
+          }
+          const pivotTo = readOptionalEnum(args, 'pivotTo', ['A', 'B', 'C'] as const);
+          if (pivotTo && pivotTo !== session.method) {
+            const reason = readRequiredString(args, 'reason', 500);
+            const budgetMinutes = readOptionalInt(args, 'budgetMinutes', 1, 120) ?? session.budgetMinutes;
+            const now = new Date().toISOString();
+            const updated = store.updateTriageSession(session.id, {
+              method: pivotTo,
+              phase: pivotTo === 'A' ? 'trust_mapping' : 'parallel_analysis',
+              budgetMinutes,
+              phaseStartedAt: now,
+              pivotHistory: [
+                ...session.pivotHistory,
+                { from: session.method, to: pivotTo, reason, at: now },
+              ],
+            })!;
+            store.addTriageLog({
+              id: `tl-${crypto.randomBytes(6).toString('hex')}`,
+              sessionId: session.id,
+              method: pivotTo,
+              phase: updated.phase,
+              modelName: readOptionalString(args, 'modelName', 120) ?? session.modelName,
+              inputSummary: `Bascule ${session.method} → ${pivotTo}`,
+              rawOutcome: reason,
+            });
+            return {
+              ok: true,
+              pivoted: true,
+              session: updated,
+              ragLocked: updated.method === 'A' && updated.phase === 'trust_mapping',
+              budget: computeBudgetState(updated),
+            };
+          }
+
+          const newEntries = parseEntryPoints(args.entryPoints);
+          const mergedEntries =
+            newEntries.length > 0 ? [...session.entryPoints, ...newEntries] : session.entryPoints;
+          if (mergedEntries.length === 0) {
+            throw new McpInputError(
+              'Critère de sortie non atteint : indiquez au moins 1 point d’entrée avec son indicateur de confiance ' +
+                '(entryPoints, max 5 par lot) ou basculez vers B/C via pivotTo.',
+            );
+          }
+          const updated = store.updateTriageSession(session.id, {
+            phase: 'parallel_analysis',
+            entryPoints: mergedEntries,
+            phaseStartedAt: new Date().toISOString(),
+          })!;
+          return {
+            ok: true,
+            session: updated,
+            ragLocked: false,
+            entryPointsCount: mergedEntries.length,
+            guidance:
+              'Sortie de passe A validée : le RAG et le registre FP/FN sont maintenant débloqués en lecture seule. ' +
+              'Lancez en parallèle l’analyse fonctionnelle et l’analyse d’entrée sur ce lot.',
+          };
+        }
+
+        if (action === 'log') {
+          const inputSummary = readRequiredString(args, 'inputSummary', 1000);
+          const rawOutcome = readRequiredString(args, 'rawOutcome', 2000);
+          const zone = readOptionalString(args, 'zone', 120) ?? null;
+          const method = readOptionalEnum(args, 'method', ['A', 'B', 'C'] as const) ?? session.method;
+          const modelName = readOptionalString(args, 'modelName', 120) ?? session.modelName;
+          const preRagNote = readOptionalString(args, 'preRagNote', 500) ?? null;
+          const postRagDelta = readOptionalString(args, 'postRagDelta', 500) ?? null;
+          const evidenceId = readOptionalString(args, 'evidenceId', 64) ?? null;
+
+          const logEntry = store.addTriageLog({
+            id: `tl-${crypto.randomBytes(6).toString('hex')}`,
+            sessionId: session.id,
+            method,
+            phase: session.phase,
+            modelName,
+            zone,
+            inputSummary,
+            rawOutcome,
+            preRagNote,
+            postRagDelta,
+            evidenceId,
+          });
+          if (zone && !session.coveredZones.includes(zone)) {
+            store.updateTriageSession(session.id, {
+              coveredZones: [...session.coveredZones, zone],
+            });
+          }
+          return {
+            ok: true,
+            log: logEntry,
+            coveredZones: zone && !session.coveredZones.includes(zone)
+              ? [...session.coveredZones, zone]
+              : session.coveredZones,
+            budget: computeBudgetState(session),
+          };
+        }
+
+        // action === 'close_clean'
+        if (session.phase === 'closed_clean') {
+          throw new McpInputError('Cette session est déjà clôturée.');
+        }
+        const suppliedZones = readOptionalStringArray(args, 'coveredZones', 30, 120) ?? [];
+        const allZones = Array.from(new Set([...session.coveredZones, ...suppliedZones].map((z) => z.trim()).filter(Boolean)));
+        if (allZones.length === 0) {
+          throw new McpInputError(
+            'Clôture refusée : listez les zones réellement couvertes via "coveredZones" (ou via action="log").',
+          );
+        }
+        if (!session.sastEvidenceId) {
+          throw new McpInputError(
+            'Clôture refusée : exécutez d’abord le scan indépendant via jedi_triage_session(action: "sast_scan") sur cette cible.',
+          );
+        }
+        const sastCount = session.sastFindingsCount ?? 0;
+        const sastDisposition = readOptionalEnum(args, 'sastDisposition', [
+          'clean',
+          'false_positives_reviewed',
+        ] as const);
+        if (sastCount > 0 && sastDisposition !== 'false_positives_reviewed') {
+          throw new McpInputError(
+            `Clôture refusée : le scan indépendant a relevé ${sastCount} alerte(s). ` +
+              'Vérifiez-les et passez sastDisposition: "false_positives_reviewed" uniquement après revue.',
+          );
+        }
+        const humanReviewPoints = (readOptionalStringArray(args, 'humanReviewPoints', 10, 300) ?? [])
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (humanReviewPoints.length === 0) {
+          throw new McpInputError(
+            'Clôture refusée : indiquez 2 à 3 points jugés « sensibles mais propres » (humanReviewPoints) pour relecture humaine ciblée.',
+          );
+        }
+
+        const logs = store.listTriageLogs(session.id, 100);
+        const methodsUsed = Array.from(
+          new Set([session.method, ...session.pivotHistory.map((p) => p.from), ...logs.map((l) => l.method)]),
+        );
+        const notes = readOptionalString(args, 'notes', 1500) ?? null;
+        const closureId = `cc-${crypto.randomBytes(6).toString('hex')}`;
+        let exportPath: string | null = null;
+        const rawExportDir = readOptionalString(args, 'exportDir', 4096);
+        if (rawExportDir) {
+          const safeDir = assertSafeInputPath(rawExportDir, { label: 'dossier d’export clôture' });
+          await fs.mkdir(safeDir, { recursive: true });
+          const base = `${session.targetName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 48)}-${closureId}`;
+          exportPath = path.join(safeDir, `${base}-saine.md`);
+          const md = [
+            `# Clôture « Cible saine » — ${session.targetName}`,
+            '',
+            `- **Session** : ${session.id}`,
+            `- **Version playbooks** : ${PLAYBOOKS_VERSION}`,
+            `- **Méthodes utilisées** : ${methodsUsed.join(', ')}`,
+            `- **Zones couvertes** : ${allZones.join(', ')}`,
+            `- **Scan indépendant** : ${session.sastSummary || 'effectué'} (preuve : \`${session.sastEvidenceId}\`, statut : ${sastDisposition ?? 'clean'})`,
+            `- **Date** : ${new Date().toISOString()}`,
+            '',
+            '## Points sensibles mais propres à relire (humain)',
+            ...humanReviewPoints.map((p) => `- ${p}`),
+            ...(notes ? ['', '## Notes', notes] : []),
+            '',
+          ].join('\n');
+          await fs.writeFile(exportPath, md, 'utf8');
+        }
+
+        const closure = store.saveTriageCleanClosure({
+          id: closureId,
+          sessionId: session.id,
+          targetName: session.targetName,
+          targetPath: session.targetPath,
+          methodsUsed,
+          coveredZones: allZones,
+          sastEvidenceId: session.sastEvidenceId,
+          sastFindingsCount: sastCount,
+          sastDisposition: sastDisposition ?? (sastCount > 0 ? 'false_positives_reviewed' : 'clean'),
+          humanReviewPoints,
+          notes,
+          exportPath,
+        });
+        store.updateTriageSession(session.id, {
+          phase: 'closed_clean',
+          coveredZones: allZones,
+          closedAt: closure.closedAt,
+        });
+        if (activeTriageSessionId === session.id) {
+          activeTriageSessionId = null;
+        }
+        return {
+          ok: true,
+          closed: true,
+          closure,
+          ...(allZones.length < 2
+            ? {
+                warning:
+                  'Une seule zone déclarée : pensez à vérifier que vos passes ont réellement couvert des zones distinctes.',
+              }
             : {}),
         };
       },

@@ -1,4 +1,4 @@
-# Playbook `patch_diff` — Comparaison de deux versions
+# Playbook `patch_diff` (v2.0.0) — Comparaison de deux versions
 
 ## Quand l'utiliser
 Analyser ce qui a changé entre une version v1 et une version v2 (recherche de régression ou étude de correctif).

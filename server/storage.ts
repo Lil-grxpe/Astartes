@@ -10,12 +10,6 @@ import { buildDisplayGraph } from './atlasDisplayGraph.ts';
 import type { DisplayGraph } from './atlasDisplayGraph.ts';
 import type {
   AuditRunResult,
-  ChatAttachment,
-  ChatMessage,
-  ChatThread,
-  CustomScriptRecord,
-  McpServerRecord,
-  McpToolDefinition,
   SupportedLanguage,
   WorkerCapabilityId,
   WorkerJobKind,
@@ -67,8 +61,6 @@ export class JediStore {
   readonly dbPath: string;
   readonly casDir: string;
   readonly artifactsDir: string;
-  readonly scriptsDir: string;
-  readonly mcpDir: string;
   readonly toolsDir: string;
   private db: DatabaseSync;
   // Évite de re-parser plusieurs dizaines de Mo de JSON à chaque page du graphe.
@@ -79,15 +71,11 @@ export class JediStore {
     this.dbPath = path.join(this.baseDir, 'jedi.sqlite');
     this.casDir = path.join(this.baseDir, 'cas');
     this.artifactsDir = path.join(this.baseDir, 'artifacts');
-    this.scriptsDir = path.join(this.baseDir, 'custom-scripts');
-    this.mcpDir = path.join(this.baseDir, 'mcp-servers');
     this.toolsDir = path.join(this.baseDir, 'sandbox-tools');
 
     fs.mkdirSync(this.baseDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.casDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.artifactsDir, { recursive: true, mode: 0o700 });
-    fs.mkdirSync(this.scriptsDir, { recursive: true, mode: 0o700 });
-    fs.mkdirSync(this.mcpDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.toolsDir, { recursive: true, mode: 0o700 });
     try {
       fs.chmodSync(this.baseDir, 0o700);
@@ -152,57 +140,6 @@ export class JediStore {
         size_bytes INTEGER NOT NULL,
         sha256 TEXT NOT NULL,
         disk_path TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS chat_threads (
-        id TEXT PRIMARY KEY,
-        title TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_chat_threads_updated
-        ON chat_threads(updated_at DESC);
-
-      CREATE TABLE IF NOT EXISTS chat_messages (
-        id TEXT PRIMARY KEY,
-        thread_id TEXT NOT NULL,
-        role TEXT NOT NULL,
-        content TEXT NOT NULL,
-        attachments_json TEXT,
-        steps_json TEXT,
-        linked_audit_id TEXT,
-        linked_bug_count INTEGER,
-        created_at TEXT NOT NULL,
-        FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_chat_messages_thread
-        ON chat_messages(thread_id, created_at ASC);
-
-      CREATE TABLE IF NOT EXISTS custom_scripts (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL UNIQUE,
-        language TEXT NOT NULL,
-        description TEXT NOT NULL,
-        code TEXT NOT NULL,
-        disk_path TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        last_run_at TEXT
-      );
-
-      CREATE TABLE IF NOT EXISTS mcp_servers (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL UNIQUE,
-        description TEXT NOT NULL,
-        transport TEXT NOT NULL,
-        command TEXT NOT NULL,
-        args_json TEXT NOT NULL,
-        url TEXT,
-        allow_local INTEGER NOT NULL DEFAULT 0,
-        script_path TEXT,
-        tools_json TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
 
@@ -307,18 +244,85 @@ export class JediStore {
 
       CREATE INDEX IF NOT EXISTS idx_mcp_evidence_created
         ON mcp_evidence(created_at DESC);
-    `);
 
-    for (const alterSql of [
-      `ALTER TABLE mcp_servers ADD COLUMN url TEXT`,
-      `ALTER TABLE mcp_servers ADD COLUMN allow_local INTEGER NOT NULL DEFAULT 0`,
-    ]) {
-      try {
-        this.db.exec(alterSql);
-      } catch {
-        // column already exists
-      }
-    }
+      CREATE TABLE IF NOT EXISTS triage_sessions (
+        id TEXT PRIMARY KEY,
+        target_name TEXT NOT NULL,
+        target_path TEXT,
+        method TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        batch_size INTEGER NOT NULL DEFAULT 5,
+        budget_minutes INTEGER NOT NULL DEFAULT 15,
+        model_name TEXT,
+        entry_points_json TEXT NOT NULL DEFAULT '[]',
+        covered_zones_json TEXT NOT NULL DEFAULT '[]',
+        sast_evidence_id TEXT,
+        sast_summary TEXT,
+        sast_findings_count INTEGER,
+        pivot_history_json TEXT NOT NULL DEFAULT '[]',
+        started_at TEXT NOT NULL,
+        phase_started_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        closed_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_triage_sessions_updated
+        ON triage_sessions(updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS triage_logs (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        method TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        model_name TEXT,
+        zone TEXT,
+        input_summary TEXT NOT NULL,
+        raw_outcome TEXT NOT NULL,
+        pre_rag_note TEXT,
+        post_rag_delta TEXT,
+        evidence_id TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (session_id) REFERENCES triage_sessions(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_triage_logs_session
+        ON triage_logs(session_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS triage_fp_fn (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        target_name TEXT NOT NULL,
+        pattern TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        playbook_id TEXT,
+        playbook_version TEXT,
+        evidence_id TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_triage_fp_fn_created
+        ON triage_fp_fn(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS triage_clean_closures (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        target_name TEXT NOT NULL,
+        target_path TEXT,
+        methods_used_json TEXT NOT NULL,
+        covered_zones_json TEXT NOT NULL,
+        sast_evidence_id TEXT NOT NULL,
+        sast_findings_count INTEGER NOT NULL DEFAULT 0,
+        sast_disposition TEXT NOT NULL,
+        human_review_points_json TEXT NOT NULL,
+        notes TEXT,
+        export_path TEXT,
+        closed_at TEXT NOT NULL,
+        FOREIGN KEY (session_id) REFERENCES triage_sessions(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_triage_clean_closures_closed
+        ON triage_clean_closures(closed_at DESC);
+    `);
   }
 
   async saveBinaryArtifactFromStream(
@@ -688,398 +692,6 @@ export class JediStore {
       totalCorpusSeeds: Number(corpusRow.c),
       totalCasObjects: Number(casRow.c),
     };
-  }
-
-  // --- Chat Threads & Messages ---
-
-  createChatThread(title: string, id?: string): ChatThread {
-    const threadId = id && /^[a-zA-Z0-9_-]{4,64}$/.test(id) ? id : crypto.randomUUID();
-    const now = new Date().toISOString();
-    const cleanTitle = (title || 'Nouvelle analyse').trim().slice(0, 120) || 'Nouvelle analyse';
-    this.db
-      .prepare(
-        `INSERT OR IGNORE INTO chat_threads (id, title, created_at, updated_at)
-         VALUES (?, ?, ?, ?)`,
-      )
-      .run(threadId, cleanTitle, now, now);
-    return this.getChatThread(threadId) ?? { id: threadId, title: cleanTitle, createdAt: now, updatedAt: now, messages: [] };
-  }
-
-  updateChatThreadTitle(threadId: string, title: string): void {
-    const cleanTitle = title.trim().slice(0, 120);
-    if (!cleanTitle) return;
-    this.db
-      .prepare(`UPDATE chat_threads SET title = ?, updated_at = ? WHERE id = ?`)
-      .run(cleanTitle, new Date().toISOString(), threadId);
-  }
-
-  appendChatMessage(msg: Omit<ChatMessage, 'id' | 'createdAt'> & { id?: string; createdAt?: string }): ChatMessage {
-    const id = msg.id || crypto.randomUUID();
-    const createdAt = msg.createdAt || new Date().toISOString();
-    const compactAttachments = (msg.attachments ?? []).map((a: ChatAttachment) => ({
-      id: a.id,
-      kind: a.kind,
-      name: a.name,
-      language: a.language,
-      sizeBytes: a.sizeBytes,
-      binaryArtifactId: a.binaryArtifactId,
-      binaryPresetId: a.binaryPresetId,
-      // Persist bounded source preview so conversation history reloads cleanly without bloating DB
-      content: a.content && a.content.length <= 200_000 ? a.content : a.content?.slice(0, 200_000),
-    }));
-
-    this.db
-      .prepare(
-        `INSERT INTO chat_messages (
-          id, thread_id, role, content, attachments_json, steps_json,
-          linked_audit_id, linked_bug_count, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        msg.threadId,
-        msg.role,
-        msg.content,
-        compactAttachments.length > 0 ? JSON.stringify(compactAttachments) : null,
-        msg.steps && msg.steps.length > 0 ? JSON.stringify(msg.steps) : null,
-        msg.linkedAuditId ?? null,
-        typeof msg.linkedBugCount === 'number' ? msg.linkedBugCount : null,
-        createdAt,
-      );
-
-    this.db
-      .prepare(`UPDATE chat_threads SET updated_at = ? WHERE id = ?`)
-      .run(createdAt, msg.threadId);
-
-    return {
-      id,
-      threadId: msg.threadId,
-      role: msg.role,
-      content: msg.content,
-      attachments: compactAttachments.length > 0 ? compactAttachments : undefined,
-      steps: msg.steps,
-      linkedAuditId: msg.linkedAuditId,
-      linkedBugCount: msg.linkedBugCount,
-      createdAt,
-    };
-  }
-
-  getChatThread(threadId: string): ChatThread | null {
-    const row = this.db
-      .prepare(`SELECT id, title, created_at, updated_at FROM chat_threads WHERE id = ?`)
-      .get(threadId) as { id: string; title: string; created_at: string; updated_at: string } | undefined;
-    if (!row) return null;
-
-    const msgRows = this.db
-      .prepare(
-        `SELECT id, thread_id, role, content, attachments_json, steps_json,
-                linked_audit_id, linked_bug_count, created_at
-         FROM chat_messages
-         WHERE thread_id = ?
-         ORDER BY created_at ASC`,
-      )
-      .all(threadId) as Array<{
-        id: string;
-        thread_id: string;
-        role: string;
-        content: string;
-        attachments_json: string | null;
-        steps_json: string | null;
-        linked_audit_id: string | null;
-        linked_bug_count: number | null;
-        created_at: string;
-      }>;
-
-    const messages: ChatMessage[] = msgRows.map((m) => ({
-      id: m.id,
-      threadId: m.thread_id,
-      role: m.role === 'assistant' ? 'assistant' : 'user',
-      content: m.content,
-      attachments: m.attachments_json
-        ? JediStore.safeJsonParse<ChatAttachment[] | undefined>(m.attachments_json, undefined)
-        : undefined,
-      steps: m.steps_json ? JediStore.safeJsonParse(m.steps_json, undefined) : undefined,
-      linkedAuditId: m.linked_audit_id ?? undefined,
-      linkedBugCount: typeof m.linked_bug_count === 'number' ? m.linked_bug_count : undefined,
-      createdAt: m.created_at,
-    }));
-
-    return {
-      id: row.id,
-      title: row.title,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      messages,
-    };
-  }
-
-  listChatThreads(limit = 40): Array<Omit<ChatThread, 'messages'> & { messageCount: number }> {
-    const rows = this.db
-      .prepare(
-        `SELECT t.id, t.title, t.created_at, t.updated_at,
-                (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id = t.id) AS msg_count
-         FROM chat_threads t
-         ORDER BY t.updated_at DESC
-         LIMIT ?`,
-      )
-      .all(Math.max(1, Math.min(limit, 100))) as Array<{
-        id: string;
-        title: string;
-        created_at: string;
-        updated_at: string;
-        msg_count: number;
-      }>;
-    return rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-      messageCount: Number(r.msg_count),
-    }));
-  }
-
-  deleteChatThread(threadId: string): boolean {
-    const info = this.db.prepare(`DELETE FROM chat_threads WHERE id = ?`).run(threadId);
-    return Number(info.changes) > 0;
-  }
-
-  // --- Custom Scripts ---
-
-  saveCustomScript(entry: {
-    name: string;
-    language: CustomScriptRecord['language'];
-    description: string;
-    code: string;
-    diskPath: string;
-  }): CustomScriptRecord {
-    const now = new Date().toISOString();
-    const existing = this.getCustomScriptByName(entry.name);
-    const id = existing?.id || crypto.randomUUID();
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO custom_scripts (
-          id, name, language, description, code, disk_path, created_at, last_run_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(id, entry.name, entry.language, entry.description, entry.code, entry.diskPath, existing?.createdAt || now, now);
-
-    return {
-      id,
-      name: entry.name,
-      language: entry.language,
-      description: entry.description,
-      code: entry.code,
-      diskPath: entry.diskPath,
-      createdAt: existing?.createdAt || now,
-      lastRunAt: now,
-    };
-  }
-
-  getCustomScriptByName(name: string): CustomScriptRecord | null {
-    const row = this.db
-      .prepare(
-        `SELECT id, name, language, description, code, disk_path, created_at, last_run_at
-         FROM custom_scripts WHERE name = ?`,
-      )
-      .get(name) as
-      | {
-          id: string;
-          name: string;
-          language: CustomScriptRecord['language'];
-          description: string;
-          code: string;
-          disk_path: string;
-          created_at: string;
-          last_run_at: string | null;
-        }
-      | undefined;
-    if (!row) return null;
-    return {
-      id: row.id,
-      name: row.name,
-      language: row.language,
-      description: row.description,
-      code: row.code,
-      diskPath: row.disk_path,
-      createdAt: row.created_at,
-      lastRunAt: row.last_run_at ?? undefined,
-    };
-  }
-
-  listCustomScripts(): CustomScriptRecord[] {
-    const rows = this.db
-      .prepare(
-        `SELECT id, name, language, description, code, disk_path, created_at, last_run_at
-         FROM custom_scripts ORDER BY created_at DESC LIMIT 100`,
-      )
-      .all() as Array<{
-        id: string;
-        name: string;
-        language: CustomScriptRecord['language'];
-        description: string;
-        code: string;
-        disk_path: string;
-        created_at: string;
-        last_run_at: string | null;
-      }>;
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      language: r.language,
-      description: r.description,
-      code: r.code,
-      diskPath: r.disk_path,
-      createdAt: r.created_at,
-      lastRunAt: r.last_run_at ?? undefined,
-    }));
-  }
-
-  deleteCustomScript(name: string): boolean {
-    const existing = this.getCustomScriptByName(name);
-    if (existing?.diskPath) {
-      const resolved = path.resolve(existing.diskPath);
-      if (resolved.startsWith(this.scriptsDir + path.sep)) {
-        fs.rmSync(resolved, { force: true });
-      }
-    }
-    const info = this.db.prepare(`DELETE FROM custom_scripts WHERE name = ?`).run(name);
-    return Number(info.changes) > 0;
-  }
-
-  // --- MCP Servers ---
-
-  saveMcpServer(entry: {
-    name: string;
-    description: string;
-    transport?: 'stdio' | 'http';
-    command: string;
-    args: string[];
-    url?: string;
-    allowLocal?: boolean;
-    scriptPath?: string;
-    tools: McpToolDefinition[];
-  }): McpServerRecord {
-    const now = new Date().toISOString();
-    const existing = this.getMcpServerByName(entry.name);
-    const id = existing?.id || crypto.randomUUID();
-    const transport: 'stdio' | 'http' = entry.transport === 'http' ? 'http' : 'stdio';
-    const allowLocal = Boolean(entry.allowLocal);
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO mcp_servers (
-          id, name, description, transport, command, args_json, url, allow_local, script_path, tools_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        entry.name,
-        entry.description,
-        transport,
-        entry.command,
-        JSON.stringify(entry.args),
-        entry.url ?? null,
-        allowLocal ? 1 : 0,
-        entry.scriptPath ?? null,
-        JSON.stringify(entry.tools),
-        existing?.createdAt || now,
-      );
-
-    return {
-      id,
-      name: entry.name,
-      description: entry.description,
-      transport,
-      command: entry.command,
-      args: entry.args,
-      url: entry.url,
-      allowLocal,
-      scriptPath: entry.scriptPath,
-      tools: entry.tools,
-      createdAt: existing?.createdAt || now,
-    };
-  }
-
-  getMcpServerByName(name: string): McpServerRecord | null {
-    const row = this.db
-      .prepare(
-        `SELECT id, name, description, transport, command, args_json, url, allow_local, script_path, tools_json, created_at
-         FROM mcp_servers WHERE name = ?`,
-      )
-      .get(name) as
-      | {
-          id: string;
-          name: string;
-          description: string;
-          transport: string;
-          command: string;
-          args_json: string;
-          url: string | null;
-          allow_local: number | null;
-          script_path: string | null;
-          tools_json: string;
-          created_at: string;
-        }
-      | undefined;
-    if (!row) return null;
-    return {
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      transport: row.transport === 'http' ? 'http' : 'stdio',
-      command: row.command,
-      args: JediStore.safeJsonParse<string[]>(row.args_json, []),
-      url: row.url ?? undefined,
-      allowLocal: Boolean(row.allow_local),
-      scriptPath: row.script_path ?? undefined,
-      tools: JediStore.safeJsonParse<McpToolDefinition[]>(row.tools_json, []),
-      createdAt: row.created_at,
-    };
-  }
-
-  listMcpServers(): McpServerRecord[] {
-    const rows = this.db
-      .prepare(
-        `SELECT id, name, description, transport, command, args_json, url, allow_local, script_path, tools_json, created_at
-         FROM mcp_servers ORDER BY created_at DESC LIMIT 50`,
-      )
-      .all() as Array<{
-        id: string;
-        name: string;
-        description: string;
-        transport: string;
-        command: string;
-        args_json: string;
-        url: string | null;
-        allow_local: number | null;
-        script_path: string | null;
-        tools_json: string;
-        created_at: string;
-      }>;
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      description: r.description,
-      transport: r.transport === 'http' ? 'http' : 'stdio',
-      command: r.command,
-      args: JediStore.safeJsonParse<string[]>(r.args_json, []),
-      url: r.url ?? undefined,
-      allowLocal: Boolean(r.allow_local),
-      scriptPath: r.script_path ?? undefined,
-      tools: JediStore.safeJsonParse<McpToolDefinition[]>(r.tools_json, []),
-      createdAt: r.created_at,
-    }));
-  }
-
-  deleteMcpServer(name: string): boolean {
-    const existing = this.getMcpServerByName(name);
-    if (existing?.scriptPath) {
-      const resolved = path.resolve(existing.scriptPath);
-      if (resolved.startsWith(this.mcpDir + path.sep)) {
-        fs.rmSync(resolved, { force: true });
-      }
-    }
-    const info = this.db.prepare(`DELETE FROM mcp_servers WHERE name = ?`).run(name);
-    return Number(info.changes) > 0;
   }
 
   // --- Unified Atlas Projects (Cartographie persistée dans SQLite) ---
@@ -1664,7 +1276,6 @@ export class JediStore {
       { table: 'audit_runs', col: 'payload_json' },
       { table: 'atlas_projects', col: 'payload_json' },
       { table: 'worker_jobs', col: 'payload_json' },
-      { table: 'chat_messages', col: 'attachments_json' },
     ] as const) {
       const rows = this.db
         .prepare(`SELECT ${spec.col} AS json FROM ${spec.table} WHERE ${spec.col} IS NOT NULL`)
@@ -2041,9 +1652,485 @@ export class JediStore {
     }));
   }
 
+  createTriageSession(input: {
+    id: string;
+    targetName: string;
+    targetPath?: string | null;
+    method: 'A' | 'B' | 'C';
+    phase: 'trust_mapping' | 'parallel_analysis' | 'pivoted' | 'closed_clean';
+    batchSize: number;
+    budgetMinutes: number;
+    modelName?: string | null;
+    entryPoints?: Array<{ name: string; trustSignal: string; batch?: number }>;
+  }): TriageSessionRecord {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO triage_sessions (
+           id, target_name, target_path, method, phase, batch_size, budget_minutes,
+           model_name, entry_points_json, covered_zones_json, pivot_history_json,
+           started_at, phase_started_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, ?)`,
+      )
+      .run(
+        input.id,
+        input.targetName,
+        input.targetPath ?? null,
+        input.method,
+        input.phase,
+        input.batchSize,
+        input.budgetMinutes,
+        input.modelName ?? null,
+        JSON.stringify(input.entryPoints ?? []),
+        now,
+        now,
+        now,
+      );
+    return this.getTriageSession(input.id)!;
+  }
+
+  getTriageSession(id: string): TriageSessionRecord | null {
+    const row = this.db
+      .prepare(`SELECT * FROM triage_sessions WHERE id = ?`)
+      .get(id) as
+      | {
+          id: string;
+          target_name: string;
+          target_path: string | null;
+          method: 'A' | 'B' | 'C';
+          phase: 'trust_mapping' | 'parallel_analysis' | 'pivoted' | 'closed_clean';
+          batch_size: number;
+          budget_minutes: number;
+          model_name: string | null;
+          entry_points_json: string;
+          covered_zones_json: string;
+          sast_evidence_id: string | null;
+          sast_summary: string | null;
+          sast_findings_count: number | null;
+          pivot_history_json: string;
+          started_at: string;
+          phase_started_at: string;
+          updated_at: string;
+          closed_at: string | null;
+        }
+      | undefined;
+    if (!row) return null;
+    return {
+      id: row.id,
+      targetName: row.target_name,
+      targetPath: row.target_path,
+      method: row.method,
+      phase: row.phase,
+      batchSize: row.batch_size,
+      budgetMinutes: row.budget_minutes,
+      modelName: row.model_name,
+      entryPoints: JediStore.safeJsonParse<Array<{ name: string; trustSignal: string; batch?: number }>>(
+        row.entry_points_json,
+        [],
+      ),
+      coveredZones: JediStore.safeJsonParse<string[]>(row.covered_zones_json, []),
+      sastEvidenceId: row.sast_evidence_id,
+      sastSummary: row.sast_summary,
+      sastFindingsCount: row.sast_findings_count,
+      pivotHistory: JediStore.safeJsonParse<Array<{ from: string; to: string; reason: string; at: string }>>(
+        row.pivot_history_json,
+        [],
+      ),
+      startedAt: row.started_at,
+      phaseStartedAt: row.phase_started_at,
+      updatedAt: row.updated_at,
+      closedAt: row.closed_at,
+    };
+  }
+
+  updateTriageSession(
+    id: string,
+    patch: {
+      method?: 'A' | 'B' | 'C';
+      phase?: 'trust_mapping' | 'parallel_analysis' | 'pivoted' | 'closed_clean';
+      budgetMinutes?: number;
+      entryPoints?: Array<{ name: string; trustSignal: string; batch?: number }>;
+      coveredZones?: string[];
+      sastEvidenceId?: string | null;
+      sastSummary?: string | null;
+      sastFindingsCount?: number | null;
+      pivotHistory?: Array<{ from: string; to: string; reason: string; at: string }>;
+      phaseStartedAt?: string;
+      closedAt?: string | null;
+    },
+  ): TriageSessionRecord | null {
+    const existing = this.getTriageSession(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE triage_sessions
+         SET method = ?, phase = ?, budget_minutes = ?,
+             entry_points_json = ?, covered_zones_json = ?,
+             sast_evidence_id = ?, sast_summary = ?, sast_findings_count = ?,
+             pivot_history_json = ?, phase_started_at = ?, updated_at = ?, closed_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.method ?? existing.method,
+        patch.phase ?? existing.phase,
+        patch.budgetMinutes ?? existing.budgetMinutes,
+        JSON.stringify(patch.entryPoints ?? existing.entryPoints),
+        JSON.stringify(patch.coveredZones ?? existing.coveredZones),
+        patch.sastEvidenceId !== undefined ? patch.sastEvidenceId : existing.sastEvidenceId,
+        patch.sastSummary !== undefined ? patch.sastSummary : existing.sastSummary,
+        patch.sastFindingsCount !== undefined ? patch.sastFindingsCount : existing.sastFindingsCount,
+        JSON.stringify(patch.pivotHistory ?? existing.pivotHistory),
+        patch.phaseStartedAt ?? existing.phaseStartedAt,
+        now,
+        patch.closedAt !== undefined ? patch.closedAt : existing.closedAt,
+        id,
+      );
+    return this.getTriageSession(id);
+  }
+
+  addTriageLog(input: {
+    id: string;
+    sessionId: string;
+    method: 'A' | 'B' | 'C';
+    phase: string;
+    modelName?: string | null;
+    zone?: string | null;
+    inputSummary: string;
+    rawOutcome: string;
+    preRagNote?: string | null;
+    postRagDelta?: string | null;
+    evidenceId?: string | null;
+  }): TriageLogRecord {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO triage_logs (
+           id, session_id, method, phase, model_name, zone,
+           input_summary, raw_outcome, pre_rag_note, post_rag_delta, evidence_id, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.id,
+        input.sessionId,
+        input.method,
+        input.phase,
+        input.modelName ?? null,
+        input.zone ?? null,
+        input.inputSummary.slice(0, 1000),
+        input.rawOutcome.slice(0, 2000),
+        input.preRagNote ? input.preRagNote.slice(0, 500) : null,
+        input.postRagDelta ? input.postRagDelta.slice(0, 500) : null,
+        input.evidenceId ?? null,
+        now,
+      );
+    return {
+      id: input.id,
+      sessionId: input.sessionId,
+      method: input.method,
+      phase: input.phase,
+      modelName: input.modelName ?? null,
+      zone: input.zone ?? null,
+      inputSummary: input.inputSummary.slice(0, 1000),
+      rawOutcome: input.rawOutcome.slice(0, 2000),
+      preRagNote: input.preRagNote ? input.preRagNote.slice(0, 500) : null,
+      postRagDelta: input.postRagDelta ? input.postRagDelta.slice(0, 500) : null,
+      evidenceId: input.evidenceId ?? null,
+      createdAt: now,
+    };
+  }
+
+  listTriageLogs(sessionId: string, limit = 50): TriageLogRecord[] {
+    const cap = Math.max(1, Math.min(limit, 200));
+    const rows = this.db
+      .prepare(`SELECT * FROM triage_logs WHERE session_id = ? ORDER BY created_at ASC LIMIT ?`)
+      .all(sessionId, cap) as Array<{
+      id: string;
+      session_id: string;
+      method: 'A' | 'B' | 'C';
+      phase: string;
+      model_name: string | null;
+      zone: string | null;
+      input_summary: string;
+      raw_outcome: string;
+      pre_rag_note: string | null;
+      post_rag_delta: string | null;
+      evidence_id: string | null;
+      created_at: string;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.session_id,
+      method: r.method,
+      phase: r.phase,
+      modelName: r.model_name,
+      zone: r.zone,
+      inputSummary: r.input_summary,
+      rawOutcome: r.raw_outcome,
+      preRagNote: r.pre_rag_note,
+      postRagDelta: r.post_rag_delta,
+      evidenceId: r.evidence_id,
+      createdAt: r.created_at,
+    }));
+  }
+
+  addTriageFpFn(input: {
+    id: string;
+    kind: 'fp' | 'fn';
+    targetName: string;
+    pattern: string;
+    reason: string;
+    playbookId?: string | null;
+    playbookVersion?: string | null;
+    evidenceId?: string | null;
+  }): TriageFpFnRecord {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO triage_fp_fn (
+           id, kind, target_name, pattern, reason, playbook_id, playbook_version, evidence_id, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.id,
+        input.kind,
+        input.targetName.slice(0, 160),
+        input.pattern.slice(0, 300),
+        input.reason.slice(0, 1000),
+        input.playbookId ?? null,
+        input.playbookVersion ?? null,
+        input.evidenceId ?? null,
+        now,
+      );
+    // Keep bounded retention of the 500 newest entries.
+    this.db
+      .prepare(
+        `DELETE FROM triage_fp_fn
+         WHERE id NOT IN (SELECT id FROM triage_fp_fn ORDER BY created_at DESC LIMIT 500)`,
+      )
+      .run();
+    return {
+      id: input.id,
+      kind: input.kind,
+      targetName: input.targetName.slice(0, 160),
+      pattern: input.pattern.slice(0, 300),
+      reason: input.reason.slice(0, 1000),
+      playbookId: input.playbookId ?? null,
+      playbookVersion: input.playbookVersion ?? null,
+      evidenceId: input.evidenceId ?? null,
+      createdAt: now,
+    };
+  }
+
+  listTriageFpFn(options: { kind?: 'fp' | 'fn'; query?: string; limit?: number } = {}): TriageFpFnRecord[] {
+    const cap = Math.max(1, Math.min(options.limit ?? 20, 100));
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (options.kind) {
+      clauses.push('kind = ?');
+      params.push(options.kind);
+    }
+    const q = (options.query ?? '').trim();
+    if (q) {
+      clauses.push('(pattern LIKE ? OR reason LIKE ? OR target_name LIKE ?)');
+      const like = `%${q}%`;
+      params.push(like, like, like);
+    }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    params.push(cap);
+    const rows = this.db
+      .prepare(`SELECT * FROM triage_fp_fn ${where} ORDER BY created_at DESC LIMIT ?`)
+      .all(...params) as Array<{
+      id: string;
+      kind: 'fp' | 'fn';
+      target_name: string;
+      pattern: string;
+      reason: string;
+      playbook_id: string | null;
+      playbook_version: string | null;
+      evidence_id: string | null;
+      created_at: string;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      targetName: r.target_name,
+      pattern: r.pattern,
+      reason: r.reason,
+      playbookId: r.playbook_id,
+      playbookVersion: r.playbook_version,
+      evidenceId: r.evidence_id,
+      createdAt: r.created_at,
+    }));
+  }
+
+  saveTriageCleanClosure(input: {
+    id: string;
+    sessionId: string;
+    targetName: string;
+    targetPath?: string | null;
+    methodsUsed: string[];
+    coveredZones: string[];
+    sastEvidenceId: string;
+    sastFindingsCount: number;
+    sastDisposition: string;
+    humanReviewPoints: string[];
+    notes?: string | null;
+    exportPath?: string | null;
+  }): TriageCleanClosureRecord {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO triage_clean_closures (
+           id, session_id, target_name, target_path, methods_used_json, covered_zones_json,
+           sast_evidence_id, sast_findings_count, sast_disposition, human_review_points_json,
+           notes, export_path, closed_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.id,
+        input.sessionId,
+        input.targetName,
+        input.targetPath ?? null,
+        JSON.stringify(input.methodsUsed),
+        JSON.stringify(input.coveredZones),
+        input.sastEvidenceId,
+        input.sastFindingsCount,
+        input.sastDisposition,
+        JSON.stringify(input.humanReviewPoints),
+        input.notes ?? null,
+        input.exportPath ?? null,
+        now,
+      );
+    return {
+      id: input.id,
+      sessionId: input.sessionId,
+      targetName: input.targetName,
+      targetPath: input.targetPath ?? null,
+      methodsUsed: input.methodsUsed,
+      coveredZones: input.coveredZones,
+      sastEvidenceId: input.sastEvidenceId,
+      sastFindingsCount: input.sastFindingsCount,
+      sastDisposition: input.sastDisposition,
+      humanReviewPoints: input.humanReviewPoints,
+      notes: input.notes ?? null,
+      exportPath: input.exportPath ?? null,
+      closedAt: now,
+    };
+  }
+
+  listTriageCleanClosures(options: { targetName?: string; limit?: number } = {}): TriageCleanClosureRecord[] {
+    const cap = Math.max(1, Math.min(options.limit ?? 20, 100));
+    const t = (options.targetName ?? '').trim();
+    const rows = (
+      t
+        ? this.db
+            .prepare(
+              `SELECT * FROM triage_clean_closures WHERE target_name LIKE ? ORDER BY closed_at DESC LIMIT ?`,
+            )
+            .all(`%${t}%`, cap)
+        : this.db
+            .prepare(`SELECT * FROM triage_clean_closures ORDER BY closed_at DESC LIMIT ?`)
+            .all(cap)
+    ) as Array<{
+      id: string;
+      session_id: string;
+      target_name: string;
+      target_path: string | null;
+      methods_used_json: string;
+      covered_zones_json: string;
+      sast_evidence_id: string;
+      sast_findings_count: number;
+      sast_disposition: string;
+      human_review_points_json: string;
+      notes: string | null;
+      export_path: string | null;
+      closed_at: string;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.session_id,
+      targetName: r.target_name,
+      targetPath: r.target_path,
+      methodsUsed: JediStore.safeJsonParse<string[]>(r.methods_used_json, []),
+      coveredZones: JediStore.safeJsonParse<string[]>(r.covered_zones_json, []),
+      sastEvidenceId: r.sast_evidence_id,
+      sastFindingsCount: r.sast_findings_count,
+      sastDisposition: r.sast_disposition,
+      humanReviewPoints: JediStore.safeJsonParse<string[]>(r.human_review_points_json, []),
+      notes: r.notes,
+      exportPath: r.export_path,
+      closedAt: r.closed_at,
+    }));
+  }
+
   close(): void {
     this.db.close();
   }
+}
+
+export interface TriageSessionRecord {
+  id: string;
+  targetName: string;
+  targetPath: string | null;
+  method: 'A' | 'B' | 'C';
+  phase: 'trust_mapping' | 'parallel_analysis' | 'pivoted' | 'closed_clean';
+  batchSize: number;
+  budgetMinutes: number;
+  modelName: string | null;
+  entryPoints: Array<{ name: string; trustSignal: string; batch?: number }>;
+  coveredZones: string[];
+  sastEvidenceId: string | null;
+  sastSummary: string | null;
+  sastFindingsCount: number | null;
+  pivotHistory: Array<{ from: string; to: string; reason: string; at: string }>;
+  startedAt: string;
+  phaseStartedAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+}
+
+export interface TriageLogRecord {
+  id: string;
+  sessionId: string;
+  method: 'A' | 'B' | 'C';
+  phase: string;
+  modelName: string | null;
+  zone: string | null;
+  inputSummary: string;
+  rawOutcome: string;
+  preRagNote: string | null;
+  postRagDelta: string | null;
+  evidenceId: string | null;
+  createdAt: string;
+}
+
+export interface TriageFpFnRecord {
+  id: string;
+  kind: 'fp' | 'fn';
+  targetName: string;
+  pattern: string;
+  reason: string;
+  playbookId: string | null;
+  playbookVersion: string | null;
+  evidenceId: string | null;
+  createdAt: string;
+}
+
+export interface TriageCleanClosureRecord {
+  id: string;
+  sessionId: string;
+  targetName: string;
+  targetPath: string | null;
+  methodsUsed: string[];
+  coveredZones: string[];
+  sastEvidenceId: string;
+  sastFindingsCount: number;
+  sastDisposition: string;
+  humanReviewPoints: string[];
+  notes: string | null;
+  exportPath: string | null;
+  closedAt: string;
 }
 
 let defaultStore: JediStore | null = null;

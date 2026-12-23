@@ -9,32 +9,54 @@ export type ReMissionId =
   | 'exploit_poc'
   | 'report';
 
+export const PLAYBOOKS_VERSION = '2.0.0';
+
+export const PLAYBOOKS_CHANGELOG: Array<{ version: string; date: string; reason: string }> = [
+  {
+    version: '2.0.0',
+    date: '2026-12-23',
+    reason:
+      'Intégration de la méthode de triage A/B/C (Confiance-d’abord par lots de 5, Bruit-d’abord, Impact-d’abord), blocage séquentiel du RAG pendant la passe A étape 1, scan indépendant anti-angles-morts, registre FP/FN et clôture unifiée « cible saine ». Aucune anonymisation de noms en audit réel.',
+  },
+  {
+    version: '1.0.0',
+    date: '2026-01-01',
+    reason: 'Version initiale des 9 guides procéduraux de rétro-ingénierie et d’audit.',
+  },
+];
+
 export interface RePlaybook {
   id: ReMissionId;
+  version: string;
   title: string;
   triggers: RegExp;
   tools: string[];
   steps: string[];
   proofCriteria: string;
   stopRule: string;
+  pivotRule?: string;
 }
 
 export const RE_PLAYBOOKS: RePlaybook[] = [
   {
     id: 'triage',
-    title: 'Triage binaire initial',
+    version: PLAYBOOKS_VERSION,
+    title: 'Triage structuré A/B/C et protections initiales',
     triggers: /\b(triage|elf|pe|mach-?o|binaire|binary|checksec|seccomp|glibc|pie|canary|relro)\b/i,
-    tools: ['triage_binary', 'inspect_target', 'inspect_protection_surface'],
+    tools: ['jedi_triage_session', 'triage_binary', 'inspect_target', 'inspect_protection_surface'],
     steps: [
-      'Identifier format/arch/protections (PIE, NX, canary, RELRO, seccomp).',
-      'Repérer version glibc/tcache/safe-linking et imports risqués.',
-      'Choisir la mission suivante (protections, xrefs, diff ou fuzz).',
+      'Ouvrir une session jedi_triage_session(start) en méthode A (Confiance-d’abord par défaut), B (Bruit-d’abord si opaque) ou C (Impact-d’abord si fonction critique connue).',
+      'Passe A étape 1 : cartographier la frontière de confiance (sans RAG ni registre FP/FN) et constituer un lot de 5 points d’entrée non fiables maximum, chacun avec au moins un indicateur de confiance.',
+      'Identifier format/arch/protections (PIE, NX, canary, RELRO, seccomp) et imports risqués ; conserver les vrais noms de fonctions en audit réel.',
+      'Valider la sortie de passe via jedi_triage_session(advance) pour débloquer le RAG en lecture seule et lancer en parallèle l’analyse fonctionnelle et l’analyse d’entrée sur le lot courant.',
     ],
-    proofCriteria: 'Protection flags, arch et imports risqués lus depuis le binaire.',
-    stopRule: 'Si binaire étranger sans QEMU ou Mach-O sous Linux : signaler la limite et rester en statique.',
+    proofCriteria: 'Indicateurs de protection, architecture et liste du lot d’entrées avec indicateur de confiance réel.',
+    stopRule: 'Une cible n’est jamais déclarée « saine » sur la seule passe A : exiger couverture multi-zones, scan indépendant (sast_scan) et 2–3 points sensibles pour relecture humaine.',
+    pivotRule: 'Si la passe A reste floue ou dépasse le budget temps sans lot clair → basculer vers B ou C sur la même cible avant d’abandonner.',
   },
   {
     id: 'protections',
+    version: PLAYBOOKS_VERSION,
     title: 'Protections / packers (lecture seule)',
     triggers: /\b(pack|upx|vmprotect|themida|denuvo|drm|licen[cs]e|anti[- ]?debug|obfusc|entrop)/i,
     tools: ['inspect_protection_surface'],
@@ -44,35 +66,40 @@ export const RE_PLAYBOOKS: RePlaybook[] = [
     ],
     proofCriteria: 'Rapport statique lecture seule avec indicateurs exacts.',
     stopRule: 'Méthode 6 volontairement légère : refuser tout bypass DRM, crack ou keygen.',
+    pivotRule: 'Si le binaire est trop opaque pour la méthode A → basculer en méthode B (Bruit-d’abord).',
   },
   {
     id: 'decompile',
+    version: PLAYBOOKS_VERSION,
     title: 'Décompilation ciblée (anti context-rot)',
     triggers: /\b(ghidra|décompil|decompil|pseudo[- ]?c|renomm|rename|fonction|symbole)\b/i,
     tools: ['analyze_ghidra', 'inspect_target'],
     steps: [
       'Décompiler uniquement les fonctions cibles (pas tout le binaire).',
       'Relever stackFrame, calledFunctions, callers et chaînes référencées.',
-      'Renommer les symboles utiles via renameSpec pour stabiliser la suite.',
+      'Conserver des noms lisibles et fidèles au métier (pas d’anonymisation pendant un audit réel ; rotation réservée aux évaluations).',
     ],
     proofCriteria: 'Pseudo-C + offsets de pile + callers/callees de la fonction cible.',
     stopRule: 'Si analyzeHeadless absent : fallback objdump/lifter heuristique et annoncer la limite.',
   },
   {
     id: 'xrefs',
+    version: PLAYBOOKS_VERSION,
     title: 'Surface d’attaque par xrefs source→sink',
     triggers: /\b(xref|surface|sink|source|memcpy|strcpy|sprintf|system|alloca|reachab|taint|appel)\b/i,
-    tools: ['analyze_xref_surface', 'query_atlas_graph'],
+    tools: ['analyze_xref_surface', 'query_atlas_graph', 'jedi_triage_session'],
     steps: [
-      'Tracer les chemins depuis read/recv/fread/fgets/main/parse_* vers les sinks mémoire/exec.',
-      'Classer les topFuzzTargets par score de risque et distance.',
-      'Injecter les techniques associées via search_re_knowledge si nécessaire.',
+      'Tracer les chemins depuis read/recv/fread/fgets/main/parse_* vers les sinks mémoire/exec par lots de 5 points d’entrée.',
+      'Lancer aussi le scan indépendant jedi_triage_session(sast_scan) comme filet anti-angles-morts.',
+      'Classer les cibles prioritaires et consulter search_re_knowledge uniquement APRÈS la cartographie de confiance (passe A étape 1).',
     ],
     proofCriteria: 'Au moins un chemin concret source→sink (liste de fonctions + distance).',
     stopRule: 'Max depth 6 ; rappeler que les appels indirects peuvent manquer sans exécution dynamique.',
+    pivotRule: 'Toute trouvaille en branche Entrée qui ressemble à un contournement d’authentification doit être recoupée avec l’hypothèse de Confiance avant clôture.',
   },
   {
     id: 'patch_diff',
+    version: PLAYBOOKS_VERSION,
     title: 'Patch diffing / diff versions majeures',
     triggers: /\b(diff|patch|v1|v2|version|régress|regress|cve|bindiff|diaphora|changement)\b/i,
     tools: ['diff_binaries', 'lookup_cve_advisories'],
@@ -86,6 +113,7 @@ export const RE_PLAYBOOKS: RePlaybook[] = [
   },
   {
     id: 'harness_fuzz',
+    version: PLAYBOOKS_VERSION,
     title: 'Harness & fuzzing guidé par couverture',
     triggers: /\b(fuzz|afl|libfuzzer|harness|corpus|parse|parser|crash|asan|ubsan|couverture|coverage)\b/i,
     tools: ['run_coverage_fuzz', 'symbolic_seed_helper', 'search_re_knowledge'],
@@ -99,6 +127,7 @@ export const RE_PLAYBOOKS: RePlaybook[] = [
   },
   {
     id: 'differential',
+    version: PLAYBOOKS_VERSION,
     title: 'Test différentiel entre deux implémentations',
     triggers: /\b(diff[ée]rentiel|differential|deux impl|pdf|zip|codec|protocole|format|parser a|parser b)\b/i,
     tools: ['run_differential_test'],
@@ -111,6 +140,7 @@ export const RE_PLAYBOOKS: RePlaybook[] = [
   },
   {
     id: 'exploit_poc',
+    version: PLAYBOOKS_VERSION,
     title: 'Exploitation & PoC vérifié (anti-faux-positif)',
     triggers: /\b(poc|exploit|rop|heap|tcache|uaf|overflow|segfault|rip|offset|gdb|pwntools|format string|shell)\b/i,
     tools: ['find_crash_offset', 'list_gadgets', 'inspect_heap', 'run_binary', 'run_pwntools_script'],
@@ -124,14 +154,16 @@ export const RE_PLAYBOOKS: RePlaybook[] = [
   },
   {
     id: 'report',
-    title: 'Rapport Verdict concis',
-    triggers: /\b(rapport|report|verdict|résumé|resume|sarif|junit|export)\b/i,
-    tools: ['save_bug_report'],
+    version: PLAYBOOKS_VERSION,
+    title: 'Rapport Verdict et clôture « cible saine »',
+    triggers: /\b(rapport|report|verdict|résumé|resume|sarif|junit|export|cl[ôo]tur|saine|clean)\b/i,
+    tools: ['save_bug_report', 'jedi_triage_session'],
     steps: [
-      'Enregistrer uniquement les bugs prouvés par PoC exécuté.',
-      'Inclure cause racine, entrée minimale, comportement observé/attendu, patch proposé et limites.',
+      'Si faille prouvée : enregistrer uniquement les bugs liés à une preuve exécutée, avec méthode (A/B/C) et note RAG 1 ligne (inchangé / révisé).',
+      'Consigner tout faux positif ou faux négatif découvert via jedi_triage_session(record_fp_fn).',
+      'Si rien n’est trouvé : ne clôturer « cible saine » via jedi_triage_session(close_clean) qu’après couverture multi-zones, sast_scan exécuté et liste de 2–3 points sensibles pour relecture humaine.',
     ],
-    proofCriteria: 'Dossier sauvegardé avec PoC vérifié et limites honnêtes.',
+    proofCriteria: 'Dossier sauvegardé avec PoC vérifié ou fiche formelle de clôture « cible saine ».',
     stopRule: 'Format chat strict : 4–6 lignes max, zéro blabla.',
   },
 ];
@@ -150,12 +182,13 @@ export function formatPlaybooksForPrompt(playbooks: RePlaybook[]): string {
   if (playbooks.length === 0) return '';
   const blocks = playbooks.map(
     (p) =>
-      `[${p.id}] ${p.title} | outils: ${p.tools.join(', ')}\n` +
+      `[${p.id} v${p.version}] ${p.title} | outils: ${p.tools.join(', ')}\n` +
       `  étapes: ${p.steps.join(' → ')}\n` +
       `  preuve: ${p.proofCriteria}\n` +
-      `  arrêt: ${p.stopRule}`,
+      `  arrêt: ${p.stopRule}` +
+      (p.pivotRule ? `\n  bascule: ${p.pivotRule}` : ''),
   );
-  return `PLAYBOOKS RE ACTIFS :\n${blocks.join('\n')}`;
+  return `PLAYBOOKS RE ACTIFS (v${PLAYBOOKS_VERSION} — procédures uniquement, jamais de réponses pré-écrites) :\n${blocks.join('\n')}`;
 }
 
 export interface CompactToolDescriptor {

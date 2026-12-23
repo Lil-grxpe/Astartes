@@ -1,4 +1,4 @@
-# Playbook `differential` — Test différentiel entre deux implémentations
+# Playbook `differential` (v2.0.0) — Test différentiel entre deux implémentations
 
 ## Quand l'utiliser
 Comparer deux versions ou deux parseurs censés accepter les mêmes données (protocoles, formats de fichiers, codecs).

@@ -1,14 +1,11 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import type { ElfDetailedMeta } from '../src/types/architecture.ts';
 import { analyzeElfBinaryComplete, isElfBinary } from '../src/utils/elfAnalyzer.ts';
 import { triageBinaryFile, type BinaryTriageReport } from './binaryFuzzTriage.ts';
 import { buildSanitizedEnv, supportsLinuxUnshare } from './sandboxRunner.ts';
-
-const execFileAsync = promisify(execFile);
 
 const PWN_TOOLS = [
   'gdb',
