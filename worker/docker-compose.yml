@@ -25,6 +25,7 @@ services:
       JEDI_WORKER_NAME: ${JEDI_WORKER_NAME:-jedi-heavy-worker-docker}
       FIRECRAWL_API_URL: http://firecrawl:3002
       GHIDRA_HOME: /opt/ghidra
+      JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
       JEDI_ALLOW_WORKER_TOOL_INSTALL: "${JEDI_ALLOW_WORKER_TOOL_INSTALL:-1}"
       JEDI_TOOLS_DIR: /home/jedi/tools
     depends_on:
@@ -63,6 +64,7 @@ services:
       JEDI_WORKER_NAME: ${JEDI_PWN_WORKER_NAME:-jedi-pwn-worker-docker}
       JEDI_QEMU_TIMEOUT_MS: ${JEDI_QEMU_TIMEOUT_MS:-15000}
       GHIDRA_HOME: /opt/ghidra
+      JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
     read_only: true
     cap_drop:
       - ALL
@@ -84,7 +86,7 @@ services:
     tmpfs:
       - /tmp:rw,nosuid,nodev,exec,size=2g
       - /var/tmp:rw,nosuid,nodev,exec,size=512m
-      - /home/jedi:rw,nosuid,nodev,exec,size=256m
+      - /home/jedi:rw,nosuid,nodev,exec,size=256m,mode=0750,uid=10001,gid=10001
 
   # Deep Web Crawler + JS Rendering service (API Firecrawl v2 auto-hébergée)
   firecrawl:
