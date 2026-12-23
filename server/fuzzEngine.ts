@@ -13,7 +13,8 @@ import type {
 } from '../src/types/audit.ts';
 import { isCppSourceCode } from '../src/utils/auditLogic.ts';
 import { sliceProgramAst } from './astSlicer.ts';
-import { buildSanitizedEnv, resolveSafePath } from './sandboxRunner.ts';
+import { buildSanitizedEnv, resolveSafePath, supportsLinuxUnshare } from './sandboxRunner.ts';
+import { buildUnshareArgs, isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 import { getJediStore, type JediStore } from './storage.ts';
 
 const execFileAsync = promisify(execFile);
@@ -1423,7 +1424,9 @@ export async function runCoverageGuidedFuzzing(
 
     // Run confined in Linux namespaces + rlimits
     const cpuSec = Math.max(4, Math.ceil((budgetMs + 4000) / 1000));
-    const useNetIso = request.options?.blockNetwork !== false;
+    const isolateNetwork = request.options?.blockNetwork !== false && isSandboxNetworkIsolationEnabled();
+    const canUnshare = await supportsLinuxUnshare();
+    const useUnshare = canUnshare;
     let execCmd = '/bin/sh';
     let execArgs = [
       '-c',
@@ -1433,8 +1436,8 @@ export async function runCoverageGuidedFuzzing(
       ...args,
     ];
 
-    if (useNetIso) {
-      execArgs = ['-r', '-n', '-i', '-p', '-f', '--mount-proc', execCmd, ...execArgs];
+    if (useUnshare) {
+      execArgs = [...buildUnshareArgs({ isolateNetwork }), execCmd, ...execArgs];
       execCmd = 'unshare';
     }
 
@@ -1450,8 +1453,9 @@ export async function runCoverageGuidedFuzzing(
     } catch (err: unknown) {
       const e = err as { stdout?: string; stderr?: string };
       stdout = e.stdout || '';
-      // Retry without unshare if unshare unavailable
-      if (!stdout.includes('__JEDI_FUZZ_REPORT__') && useNetIso) {
+      // Retry directly only when unshare was used without network isolation
+      // (never bypass a requested network isolation).
+      if (!stdout.includes('__JEDI_FUZZ_REPORT__') && useUnshare && !isolateNetwork) {
         const retry = await execFileAsync(cmd, args, {
           cwd: runDir,
           env,

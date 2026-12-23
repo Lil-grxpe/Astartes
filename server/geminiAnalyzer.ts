@@ -17,6 +17,7 @@ import type {
 } from '../src/types/audit.ts';
 import { inspectAndSliceElfBinary } from './binaryAnalyzer.ts';
 import { generateStructuredWithProvider } from './llmProvidersRouter.ts';
+import { isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 
 export async function runPunctualGpsExploration(params: {
   fullArchitecture: ArchitectureContext;
@@ -149,13 +150,24 @@ function getRunnerContractInstructions(language: SupportedLanguage, profile: Aud
           ? `- Pour les scénarios PBT/Fuzzing (\`FUZZ-01\`, \`FUZZ-02\`), nomme les méthodes \`def test_FUZZ_01_invariant(self):\` avec \`random.Random(42)\` exécutant 150 itérations et capturant le contre-exemple exact.`
           : `- Pour les scénarios PBT/Fuzzing (\`FUZZ-01\`, \`FUZZ-02\`), utilise une boucle déterministe \`srand(42)\` de 150 itérations et imprime \`[JEDI_TEST] FUZZ-01|PASS ou FAIL|ms|message\`.`;
 
+  const networkInstruction =
+    language === 'typescript' || language === 'javascript'
+      ? isSandboxNetworkIsolationEnabled()
+        ? `- RÉSEAU CADRÉ (CLONE_NEWNET + Loopback) : Internet est bloqué, mais un serveur mock HTTP/TCP éphémère tourne sur loopback local dans le sandbox. Si la fonction cible fait des appels HTTP ou TCP, dirige-la vers \`process.env.JEDI_MOCK_HTTP_URL\` (ex. \`http://127.0.0.1:<port>\`) ou \`process.env.JEDI_MOCK_TCP_PORT\`.`
+        : `- RÉSEAU HÔTE COMPLET (JEDI_SANDBOX_NETWORK=full) : Internet et loopback de l'hôte sont accessibles ; aucun serveur mock automatique n'est injecté. Utilise de vraies URLs/ports ou démarre ton propre mock local éphémère dans le test.`
+      : language === 'python'
+        ? isSandboxNetworkIsolationEnabled()
+          ? `- RÉSEAU CADRÉ (CLONE_NEWNET + Loopback) : Internet est bloqué, mais un serveur mock HTTP/TCP éphémère tourne sur \`os.environ.get("JEDI_MOCK_HTTP_URL")\` / \`os.environ.get("JEDI_MOCK_TCP_PORT")\` pour tester les fonctions réseau en vase clos.`
+          : `- RÉSEAU HÔTE COMPLET (JEDI_SANDBOX_NETWORK=full) : Internet et loopback de l'hôte sont accessibles ; aucun serveur mock automatique n'est injecté. Utilise de vraies URLs/ports ou démarre ton propre mock local éphémère dans le test.`
+        : '';
+
   if (language === 'typescript' || language === 'javascript') {
     const ext = language === 'typescript' ? './target.ts' : './target.mjs';
     return `Contraintes d'exécution STRICTES pour le code de test (${language}):
 - Utilise exclusivement \`import test from 'node:test';\` et \`import assert from 'node:assert/strict';\`.
 - Importe le module cible depuis \`'${ext}'\`.
 - N'utilise aucun package tiers non standard (pas de vitest, jest, chai, sinon). Écris tes propres bouchons/mocks directement dans le fichier de test si des dépendances doivent être simulées.
-- RÉSEAU CADRÉ (CLONE_NEWNET + Loopback) : Internet est bloqué, mais un serveur mock HTTP/TCP éphémère tourne sur loopback local dans le sandbox. Si la fonction cible fait des appels HTTP ou TCP, dirige-la vers \`process.env.JEDI_MOCK_HTTP_URL\` (ex. \`http://127.0.0.1:<port>\`) ou \`process.env.JEDI_MOCK_TCP_PORT\`.
+${networkInstruction}
 - Chaque bloc \`test(...)\` doit impérativement commencer son nom par \`[SC-01]\`, \`[SC-02]\`, etc. (ou \`[FUZZ-01]\`, \`[FUZZ-02]\`), correspondant exactement aux IDs de \`scenarios\`.
 - IMPORTANT : N'utilise PAS de syntaxe TypeScript non effaçable (pas de \`enum\`, pas de \`namespace\`, pas de propriétés de paramètres dans \`constructor\`) afin que le runner natif Node.js avec couverture V8 s'exécute sans repli.
 ${fuzzInstruction}`;
@@ -165,7 +177,7 @@ ${fuzzInstruction}`;
     return `Contraintes d'exécution STRICTES pour le code de test (Python):
 - Utilise exclusivement \`import unittest\` et les modules de la bibliothèque standard (\`unittest.mock\`, \`random\`, \`json\`, \`time\`, \`urllib.request\`, \`socket\`, etc.).
 - Importe le module cible depuis \`target_module\` (ex: \`from target_module import ...\`).
-- RÉSEAU CADRÉ (CLONE_NEWNET + Loopback) : Internet est bloqué, mais un serveur mock HTTP/TCP éphémère tourne sur \`os.environ.get("JEDI_MOCK_HTTP_URL")\` / \`os.environ.get("JEDI_MOCK_TCP_PORT")\` pour tester les fonctions réseau en vase clos.
+${networkInstruction}
 - Crée une classe héritant de \`unittest.TestCase\`.
 - Nomme chaque méthode de test sous la forme \`def test_SC_01_description(self):\`, \`def test_SC_02_description(self):\`, etc., correspondant aux IDs \`SC-01\`, \`SC-02\`, ...
 ${fuzzInstruction}`;

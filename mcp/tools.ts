@@ -38,6 +38,7 @@ import { runIndependentSastScan } from '../server/sastScanner.ts';
 import { exportVerifiedTrajectoriesJsonl } from '../server/reTrajectoryEval.ts';
 import { replayExploitRemote } from '../server/remoteTarget.ts';
 import { supportsLinuxUnshare, verifyPatchInSandbox } from '../server/sandboxRunner.ts';
+import { getSandboxNetworkPolicy, isSandboxNetworkIsolationEnabled } from '../server/sandboxNetworkPolicy.ts';
 import { runConfinedSandboxCommands } from '../server/sandboxToolchain.ts';
 import {
   NATIVE_PWN_JOB_KINDS,
@@ -211,7 +212,7 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_health',
       description:
-        'Vérifie l’état du sandbox isolé (unshare), la disponibilité des outils d’analyse/fuzzing/pwn, la politique de sécurité active et les statistiques SQLite.',
+        'Vérifie l’état du sandbox (unshare et politique réseau), la disponibilité des outils d’analyse/fuzzing/pwn, la politique de sécurité active et les statistiques SQLite.',
       inputSchema: {
         type: 'object',
         properties: {},
@@ -225,6 +226,8 @@ export function createJediMcpTools(ctx: {
           detectCoverageFuzzers(),
         ]);
         const policy = getSecurityPolicySnapshot();
+        const sandboxNetworkPolicy = getSandboxNetworkPolicy();
+        const networkIsolationEnabled = isSandboxNetworkIsolationEnabled();
         const store = getJediStore();
         const rootsInfo = getAllowedRootsInfo();
         const kbEntries = getReKnowledgeBase().count();
@@ -246,6 +249,11 @@ export function createJediMcpTools(ctx: {
         } else if (!unshareAvailable && !failClosedEnabled) {
           recommendations.push(
             'Attention : JEDI_ALLOW_UNISOLATED_EXEC est activé sans isolation Linux. Réservez ce réglage à une machine jetable.',
+          );
+        }
+        if (!networkIsolationEnabled) {
+          recommendations.push(
+            'Accès Internet complet actif dans le sandbox local (JEDI_SANDBOX_NETWORK=full) : les autres namespaces et la cible RO restent actifs, mais le code exécuté partage la pile réseau de l’hôte.',
           );
         }
         if (rootsInfo.source === 'default_cwd') {
@@ -295,6 +303,8 @@ export function createJediMcpTools(ctx: {
           isolation: {
             unshareAvailable,
             failClosedEnabled,
+            sandboxNetworkPolicy,
+            networkIsolated: networkIsolationEnabled,
             allowedRootsConfigured: rootsInfo.roots.length,
             allowedRootsSource: rootsInfo.source,
             allowedRoots: rootsInfo.roots,
@@ -506,7 +516,7 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_sandbox_command',
       description:
-        'Exécute un outil de diagnostic confiné dans le sandbox Jedi (pas de shell, cible montée en lecture seule 0444, réseau bloqué en mode fail-closed). Utiliser {target} dans args pour désigner la cible.',
+        'Exécute un outil de diagnostic confiné dans le sandbox Jedi (pas de shell, cible montée en lecture seule 0444, réseau bloqué par CLONE_NEWNET par défaut ; accès réseau hôte complet si JEDI_SANDBOX_NETWORK=full). Utiliser {target} dans args pour désigner la cible.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -629,7 +639,7 @@ export function createJediMcpTools(ctx: {
           exitCode: result.exitCode,
           signal: result.signal,
           timedOut: result.timedOut,
-          networkIsolated: iso.isolated,
+          networkIsolated: iso.isolated && isSandboxNetworkIsolationEnabled(),
         });
         return {
           ok: result.verdict !== 'gdb_unavailable',
@@ -903,7 +913,7 @@ export function createJediMcpTools(ctx: {
                 counterExamples: report.counterExamples,
               }),
               exitCode: report.counterExamples.length > 0 ? 2 : 0,
-              networkIsolated: true,
+              networkIsolated: isSandboxNetworkIsolationEnabled(),
             });
             return {
               ok: true,
@@ -927,7 +937,7 @@ export function createJediMcpTools(ctx: {
               command: `libfuzzer ${path.basename(filePath)} ${durationSec}s`,
               stdout: JSON.stringify(report),
               exitCode: report.available ? 0 : 127,
-              networkIsolated: true,
+              networkIsolated: false,
             });
             return {
               ok: report.available,
@@ -951,7 +961,7 @@ export function createJediMcpTools(ctx: {
             command: `afl-fuzz ${path.basename(filePath)} ${durationSec}s`,
             stdout: JSON.stringify(report),
             exitCode: report.available ? 0 : 127,
-            networkIsolated: iso.isolated,
+            networkIsolated: iso.isolated && isSandboxNetworkIsolationEnabled(),
           });
           return {
             ok: report.available,
@@ -1027,7 +1037,7 @@ export function createJediMcpTools(ctx: {
             command: `diff-test ${path.basename(binaryPathA)} ${path.basename(binaryPathB)}`,
             stdout: JSON.stringify({ uniqueFindings: report.uniqueFindings }),
             exitCode: report.uniqueFindings.length > 0 ? 2 : 0,
-            networkIsolated: iso.isolated,
+            networkIsolated: report.networkIsolated,
           });
           return {
             ok: true,
@@ -1353,7 +1363,7 @@ export function createJediMcpTools(ctx: {
               command: `web-probe ${path.basename(filePath)}`,
               stdout: JSON.stringify(report ?? {}),
               exitCode: report ? 0 : 1,
-              networkIsolated: true,
+              networkIsolated: isSandboxNetworkIsolationEnabled(),
             });
             return {
               ok: Boolean(report),
@@ -1394,7 +1404,7 @@ export function createJediMcpTools(ctx: {
               command: `verify-patch ${path.basename(filePath)} ${path.basename(patchedPath)}`,
               stdout: JSON.stringify(verification),
               exitCode: verification.verified ? 0 : 2,
-              networkIsolated: true,
+              networkIsolated: isSandboxNetworkIsolationEnabled(),
             });
             return {
               ok: verification.verified,
@@ -1428,7 +1438,7 @@ export function createJediMcpTools(ctx: {
               command: `mutate ${path.basename(filePath)}`,
               stdout: JSON.stringify(report),
               exitCode: report.mutationScorePct >= 85 ? 0 : 2,
-              networkIsolated: true,
+              networkIsolated: isSandboxNetworkIsolationEnabled(),
             });
             return {
               ok: true,

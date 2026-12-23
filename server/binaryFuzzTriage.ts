@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import type { ElfDetailedMeta } from '../src/types/architecture.ts';
 import { analyzeElfBinaryComplete, isElfBinary } from '../src/utils/elfAnalyzer.ts';
 import { buildSanitizedEnv, supportsLinuxUnshare } from './sandboxRunner.ts';
+import { buildUnshareArgs, isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 import { triageCrashWithGdb, type CrashTriageResult } from './crashTriage.ts';
 
 const execFileAsync = promisify(execFile);
@@ -296,7 +297,11 @@ async function runSingleElfInput(params: {
       : [];
   const finalCmd = params.useUnshare ? 'unshare' : params.binPath;
   const finalArgs = params.useUnshare
-    ? ['-r', '-n', '-i', '-p', '-f', '--mount-proc', params.binPath, ...execArgs]
+    ? [
+        ...buildUnshareArgs({ isolateNetwork: isSandboxNetworkIsolationEnabled() }),
+        params.binPath,
+        ...execArgs,
+      ]
     : execArgs;
   const wrapped = buildNoCoreCommand(finalCmd, finalArgs, params.usePrlimit);
 
@@ -515,7 +520,7 @@ export async function fuzzElfBinary(params: {
       uniqueCrashes: Array.from(crashesBySig.values()).map((v) => v.finding),
       totalCrashHits,
       timeouts,
-      networkIsolated: canUnshare,
+      networkIsolated: canUnshare && isSandboxNetworkIsolationEnabled(),
     };
   } finally {
     await fs.rm(runDir, { recursive: true, force: true }).catch(() => undefined);

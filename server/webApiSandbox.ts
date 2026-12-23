@@ -9,6 +9,7 @@ import type {
   WebProbeReport,
 } from '../src/types/audit.ts';
 import { buildSanitizedEnv, resolveSafePath, supportsLinuxUnshare } from './sandboxRunner.ts';
+import { buildUnshareArgs, isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 import { extractWebRoutesFromFiles } from './webRouteExtractor.ts';
 
 const execFileAsync = promisify(execFile);
@@ -343,7 +344,7 @@ console.log('__JEDI_WEB_PROBE__:' + JSON.stringify({
   findings,
   honestNote: findings.some((f) => f.vulnerable)
     ? findings.filter((f) => f.vulnerable).length + ' anomalie(s) HTTP réelle(s) déclenchée(s) sur serveur loopback confiné.'
-    : 'Serveur HTTP booté en loopback isolé (' + probesExecuted + ' sondes exécutées sans crash ni fuite détectée).'
+    : (${JSON.stringify(isSandboxNetworkIsolationEnabled() ? 'loopback isolé' : 'réseau hôte (JEDI_SANDBOX_NETWORK=full)')}) + ' : serveur HTTP booté, ' + probesExecuted + ' sondes exécutées sans crash ni fuite détectée.'
 }));
 process.exit(0);
 `;
@@ -365,14 +366,10 @@ process.exit(0);
     const cmd = 'unshare';
     const bringUpLoAndExec =
       "import fcntl,os,socket,struct,sys; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); fcntl.ioctl(s.fileno(),0x8914,struct.pack('16sH',b'lo',0x49)); s.close(); os.execvp(sys.argv[1],sys.argv[1:])";
-    const args = canUnshare
+    const isolateNetwork = isSandboxNetworkIsolationEnabled();
+    const args = isolateNetwork
       ? [
-          '-r',
-          '-n',
-          '-i',
-          '-p',
-          '-f',
-          '--mount-proc',
+          ...buildUnshareArgs({ isolateNetwork: true }),
           'python3',
           '-c',
           bringUpLoAndExec,
@@ -380,7 +377,12 @@ process.exit(0);
           '--experimental-strip-types',
           '_jedi_web_probe.mjs',
         ]
-      : ['--experimental-strip-types', '_jedi_web_probe.mjs'];
+      : [
+          ...buildUnshareArgs({ isolateNetwork: false }),
+          process.execPath,
+          '--experimental-strip-types',
+          '_jedi_web_probe.mjs',
+        ];
 
     const res = await execFileAsync(cmd, args, {
       cwd: runDir,

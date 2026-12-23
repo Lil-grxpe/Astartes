@@ -19,6 +19,7 @@ import type {
 import { isCppSourceCode } from '../src/utils/auditLogic.ts';
 import { emulatePeImageInSandbox } from '../src/utils/cpuEmulator.ts';
 import { analyzePeBinaryComplete } from '../src/utils/peAnalyzer.ts';
+import { buildUnshareArgs, isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -676,6 +677,13 @@ globalThis.Date = JediFixedDate;`
 `;
 }
 
+function namespaceConfinementLabel(namespaces: string[]): string | null {
+  if (namespaces.length === 0) return null;
+  return namespaces.includes('CLONE_NEWNET')
+    ? 'unshare(CLONE_NEWNET)'
+    : 'unshare(user/pid/ipc/mount)';
+}
+
 function buildNetnsLoopbackSupervisorScript(): string {
   return `import datetime, fcntl, http.server, json, os, resource, socket, struct, subprocess, sys, threading
 
@@ -875,6 +883,7 @@ async function runProcess(
   let namespaces: string[] = [];
   const rlimitsApplied: string[] = [];
   const runEnv: NodeJS.ProcessEnv = { ...env };
+  const isolateNetwork = useKernelIsolation && isSandboxNetworkIsolationEnabled();
   const canUnshare = useKernelIsolation && (await supportsLinuxUnshare());
   const mockMetaFile = path.join(cwd, `_jedi_mock_hits_${crypto.randomBytes(4).toString('hex')}.json`);
 
@@ -889,12 +898,12 @@ async function runProcess(
   }
 
   let usedLoopbackSupervisor = false;
-  if (canUnshare && enableLoopbackMock) {
+  if (canUnshare && enableLoopbackMock && isolateNetwork) {
     const supervisorPath = path.join(cwd, '_jedi_netns_mock.py');
     await fs.writeFile(supervisorPath, buildNetnsLoopbackSupervisorScript(), 'utf8');
     runEnv.JEDI_MOCK_META_PATH = mockMetaFile;
     finalCmd = 'unshare';
-    finalArgs = ['-r', '-n', '-i', '-p', '-f', '--mount-proc', 'python3', supervisorPath, '--', command, ...args];
+    finalArgs = [...buildUnshareArgs({ isolateNetwork }), 'python3', supervisorPath, '--', command, ...args];
     namespaces = ['CLONE_NEWUSER', 'CLONE_NEWNET', 'CLONE_NEWIPC', 'CLONE_NEWPID'];
     usedLoopbackSupervisor = true;
   } else {
@@ -912,9 +921,14 @@ async function runProcess(
       ];
     }
     if (canUnshare) {
-      finalArgs = ['-r', '-n', '-i', '-p', '-f', '--mount-proc', finalCmd, ...finalArgs];
+      finalArgs = [...buildUnshareArgs({ isolateNetwork }), finalCmd, ...finalArgs];
       finalCmd = 'unshare';
-      namespaces = ['CLONE_NEWUSER', 'CLONE_NEWNET', 'CLONE_NEWIPC', 'CLONE_NEWPID'];
+      namespaces = [
+        'CLONE_NEWUSER',
+        ...(isolateNetwork ? ['CLONE_NEWNET'] : []),
+        'CLONE_NEWIPC',
+        'CLONE_NEWPID',
+      ];
     }
   }
 
@@ -1223,8 +1237,10 @@ export async function executeInSandbox(
 
   await fs.mkdir(runDir, { recursive: true });
 
-  const canUnshareForNet = Boolean(options.blockNetwork) && (await supportsLinuxUnshare());
-  const needsLdPreloadNetBlock = Boolean(options.blockNetwork && !canUnshareForNet);
+  const networkIsolationEnabled = isSandboxNetworkIsolationEnabled();
+  const effectiveBlockNetwork = Boolean(options.blockNetwork && networkIsolationEnabled);
+  const canUnshareForNet = effectiveBlockNetwork && (await supportsLinuxUnshare());
+  const needsLdPreloadNetBlock = Boolean(effectiveBlockNetwork && !canUnshareForNet);
 
   const needsShim =
     Boolean(options.deterministicClockIso) ||
@@ -1330,7 +1346,10 @@ export async function executeInSandbox(
       } else {
         toolsInstalled.push('node:test', 'node:assert/strict', 'v8-coverage');
       }
-      if (execRes.namespaces.length > 0) toolsInstalled.push('unshare(CLONE_NEWNET)');
+      {
+        const nsLabel = namespaceConfinementLabel(execRes.namespaces);
+        if (nsLabel) toolsInstalled.push(nsLabel);
+      }
       if (shimPath) toolsInstalled.push('LD_PRELOAD libjedi_det');
 
       provisionSteps.push({
@@ -1535,7 +1554,10 @@ print("__SONDELAB_COVERAGE__:" + json.dumps({
         options.enableLoopbackMock !== false,
       );
       toolsInstalled.push('python3', 'unittest (isolé)', 'sys.settrace + AST coverage');
-      if (execRes.namespaces.length > 0) toolsInstalled.push('unshare(CLONE_NEWNET)');
+      {
+        const nsLabel = namespaceConfinementLabel(execRes.namespaces);
+        if (nsLabel) toolsInstalled.push(nsLabel);
+      }
       if (shimPath) toolsInstalled.push('LD_PRELOAD libjedi_det');
 
       provisionSteps.push({
@@ -1734,7 +1756,10 @@ try {
           options.enableLoopbackMock !== false,
         );
         toolsInstalled.push('Node WebAssembly VM');
-        if (execRes.namespaces.length > 0) toolsInstalled.push('unshare(CLONE_NEWNET)');
+        {
+          const nsLabel = namespaceConfinementLabel(execRes.namespaces);
+          if (nsLabel) toolsInstalled.push(nsLabel);
+        }
         const combined = [execRes.stdout, execRes.stderr].filter(Boolean).join('\n');
         const parsed = parseTapOutput(execRes.stdout || combined, request.scenarios);
         if (execRes.timedOut) {
@@ -2227,7 +2252,10 @@ try {
         options.enableLoopbackMock !== false,
       );
       toolsInstalled.push('dlopen(ELF RO 0444)', ...sanitizersActive);
-      if (execRes.namespaces.length > 0) toolsInstalled.push('unshare(CLONE_NEWNET)');
+      {
+        const nsLabel = namespaceConfinementLabel(execRes.namespaces);
+        if (nsLabel) toolsInstalled.push(nsLabel);
+      }
 
       provisionSteps.push({
         step: 'Exécution binaire confinée (dlopen + ASan/UBSan)',
@@ -2414,7 +2442,10 @@ try {
       },
       options.enableLoopbackMock !== false,
     );
-    if (execRes.namespaces.length > 0) toolsInstalled.push('unshare(CLONE_NEWNET)');
+    {
+      const nsLabel = namespaceConfinementLabel(execRes.namespaces);
+      if (nsLabel) toolsInstalled.push(nsLabel);
+    }
     if (hasLdNetBlock) toolsInstalled.push('LD_PRELOAD(connect_filter)');
     const gcovInput = await fs
       .readdir(runDir)

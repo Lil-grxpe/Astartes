@@ -10,6 +10,7 @@ import type {
   WebProbeReport,
 } from '../src/types/audit.ts';
 import { detectNonNativeSourceLanguage } from '../src/utils/auditLogic.ts';
+import { isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 
 const HEAVY_PACKERS = ['vmprotect', 'themida', 'enigma', 'obsidium', 'securom', 'denuvo'];
 
@@ -46,8 +47,19 @@ export function collectAuditLimitations(input: LimitationsCollectorInput): Audit
     });
   }
 
-  // 2) Sandbox network isolation mode (CLONE_NEWNET vs LD_PRELOAD vs none)
-  if (input.sandboxOptions.blockNetwork) {
+  // 2) Sandbox network isolation mode (CLONE_NEWNET vs LD_PRELOAD vs none vs full host network)
+  if (input.sandboxOptions.blockNetwork && !isSandboxNetworkIsolationEnabled()) {
+    limitations.push({
+      id: 'LIM-NET-FULL',
+      scope: 'sandbox',
+      severity: 'degrade',
+      title: 'Accès Internet complet activé dans le sandbox local (JEDI_SANDBOX_NETWORK=full)',
+      whatWasDone: 'Source/cible montée en lecture seule (0444), environnement assaini, rlimits et namespaces user/pid/ipc/mount conservés.',
+      whatCouldNotBeDone: 'Blocage du réseau sortant par CLONE_NEWNET : le code exécuté partage la pile réseau de l’hôte.',
+      reason: 'Ouverture réseau explicite via JEDI_SANDBOX_NETWORK=full.',
+      suggestedWorkaround: 'Pour des cibles non fiables, repasser en mode isolé (retirer JEDI_SANDBOX_NETWORK=full) ou utiliser un conteneur/VM dédié.',
+    });
+  } else if (input.sandboxOptions.blockNetwork && isSandboxNetworkIsolationEnabled()) {
     if (input.isolation?.networkIsolationMode === 'ld_preload_connect') {
       limitations.push({
         id: 'LIM-NET-LDPRELOAD',

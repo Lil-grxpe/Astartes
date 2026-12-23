@@ -5,6 +5,7 @@ import type {
   AuditDiagramSequenceStep,
   AuditRunResult,
 } from '../src/types/audit.ts';
+import { isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 
 function safeMermaidId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_]/g, '_').replace(/^(\d)/, 'n_$1') || 'node';
@@ -160,7 +161,7 @@ export function generateAuditDiagrams(run: AuditRunResult): AuditDiagram[] {
     {
       from: 'Intuition / Harnais',
       to: 'Sandbox RO (0444)',
-      label: `Monte ${run.projectName} (${run.language}) sous CLONE_NEWNET`,
+      label: `Monte ${run.projectName} (${run.language}) sous ${isSandboxNetworkIsolationEnabled() ? 'CLONE_NEWNET' : 'unshare + réseau hôte complet'}`,
       kind: 'call',
     },
   ];

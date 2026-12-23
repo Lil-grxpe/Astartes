@@ -11,6 +11,7 @@ import type {
 } from '../src/types/audit.ts';
 import { isCppSourceCode } from '../src/utils/auditLogic.ts';
 import { buildSanitizedEnv, ensureDeterministicShim, resolveSafePath, supportsLinuxUnshare } from './sandboxRunner.ts';
+import { buildUnshareArgs, isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -372,6 +373,7 @@ export async function runConfinedSandboxCommands(params: {
       await fs.chmod(targetPath, 0o444);
     }
 
+    const isolateNetwork = isSandboxNetworkIsolationEnabled();
     const canUnshare = await supportsLinuxUnshare();
     const shimPath = canUnshare ? null : await ensureDeterministicShim();
     if (!canUnshare && !shimPath) {
@@ -388,10 +390,10 @@ export async function runConfinedSandboxCommands(params: {
       }));
     }
     const env = buildSanitizedEnv(realRunDir, undefined, undefined, shimPath);
-    if (!canUnshare && shimPath) {
+    if (!canUnshare && isolateNetwork && shimPath) {
       env.JEDI_BLOCK_EXTERNAL_NET = '1';
     }
-    const netBlocked = canUnshare || Boolean(shimPath);
+    const netBlocked = isolateNetwork && (canUnshare || Boolean(shimPath));
     if (params.toolsDir) {
       const npmBin = path.join(params.toolsDir, 'npm', 'node_modules', '.bin');
       const pyBin = path.join(params.toolsDir, 'py', 'bin');
@@ -466,7 +468,7 @@ export async function runConfinedSandboxCommands(params: {
 
       const finalCmd = canUnshare ? 'unshare' : executablePath;
       const finalArgs = canUnshare
-        ? ['-r', '-n', '-i', '-p', '-f', '--mount-proc', executablePath, ...safeArgs]
+        ? [...buildUnshareArgs({ isolateNetwork }), executablePath, ...safeArgs]
         : safeArgs;
 
       const stdinBuf =

@@ -28,6 +28,7 @@ import {
 import { collectAuditLimitations } from './limitations.ts';
 import { getProvidersSnapshot } from './llmProvidersRouter.ts';
 import { executeInSandbox } from './sandboxRunner.ts';
+import { isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 import { getJediPreferences } from './settingsManager.ts';
 import { getJediStore, type JediStore } from './storage.ts';
 import { dispatchSubagents } from './subagentDispatcher.ts';
@@ -599,7 +600,9 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
   emit({
     stage: 'provisioning',
     message: sandboxOptions.blockNetwork
-      ? 'Confinement Linux (CLONE_NEWNET + loopback mock HTTP/TCP + rlimits) & montage RO'
+      ? isSandboxNetworkIsolationEnabled()
+        ? 'Confinement Linux (CLONE_NEWNET + loopback mock HTTP/TCP + rlimits) & montage RO'
+        : 'Confinement Linux (namespaces user/pid/ipc/mount + rlimits, réseau hôte complet) & montage RO'
       : 'Provisionnement du sandbox isolé (source RO + rlimits)',
     detail: `Anneau ${sandboxOptions.isolationRing ?? 0} · Seed ${sandboxOptions.randomSeed ?? 42} · Artefact complet ${language} (0444)`,
   });

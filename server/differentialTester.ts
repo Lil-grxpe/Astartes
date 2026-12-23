@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildNoCoreCommand } from './binaryFuzzTriage.ts';
 import { buildSanitizedEnv, supportsLinuxUnshare } from './sandboxRunner.ts';
+import { buildUnshareArgs, isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -135,7 +136,11 @@ async function runTarget(params: {
       : [];
   const baseCmd = params.useUnshare ? 'unshare' : params.binPath;
   const baseArgs = params.useUnshare
-    ? ['-r', '-n', '-i', '-p', '-f', '--mount-proc', params.binPath, ...execArgs]
+    ? [
+        ...buildUnshareArgs({ isolateNetwork: isSandboxNetworkIsolationEnabled() }),
+        params.binPath,
+        ...execArgs,
+      ]
     : execArgs;
   const wrapped = buildNoCoreCommand(baseCmd, baseArgs, params.usePrlimit);
 
@@ -377,7 +382,7 @@ export async function runDifferentialTest(params: {
       durationMs: Date.now() - start,
       divergencesFound,
       uniqueFindings,
-      networkIsolated: useUnshare,
+      networkIsolated: useUnshare && isSandboxNetworkIsolationEnabled(),
       limitations: [
         'Test différentiel mutationnel léger (pour les formats complexes, fournir un corpus de seeds représentatifs ou coupler avec AFL++).',
       ],

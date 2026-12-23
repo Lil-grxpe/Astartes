@@ -60,7 +60,7 @@ Il peut également **créer ses propres sous-agents** en écrivant un fichier Ma
 - `server/` et `src/` — Moteurs d’analyse, sandbox isolé, base locale, fuzzing, comparaison de binaires, triage et pont Ghidra/pwn.
 - `server.ts` — API serveur locale optionnelle pour les workers Docker distants.
 - `cli/jedi.ts` — Outil en ligne de commande.
-- `worker/` — Conteneurs Docker isolés pour les analyses lourdes (`pwn_net` fermé, services internes Firecrawl hors du réseau hôte).
+- `worker/` — Conteneurs Docker pour les analyses lourdes (Ghidra, QEMU, Wine, AFL++, pwn). Sur cet hôte, `worker/docker-compose.yml` passe tous les services en `network_mode: host` (ports liés à `127.0.0.1`) car le forwarding des réseaux pont Docker est bloqué (TTL 1 côté routeur Wi-Fi).
 - `scripts/` — Scripts de démarrage, arrêt, diagnostic (`doctor.sh`), téléchargement du corpus et tests d’isolation.
 
 ## Réglages importants (`.env`)
@@ -70,6 +70,7 @@ Ne mets jamais tes vraies clés dans le dépôt. Copie `.env.example` vers `.env
 - `JEDI_MCP_ALLOWED_ROOTS=` — Si vide, Jedi est **verrouillé par défaut au seul dossier de travail courant**. Ajoute d’autres dossiers (séparés par des virgules) seulement si nécessaire.
 - `JEDI_MCP_MAX_OUTPUT_BYTES=49152` — Évite qu’une grosse sortie ne sature OpenCode.
 - `JEDI_ALLOW_UNISOLATED_EXEC=` — **Laisser vide** (refuse d’exécuter un binaire si l’isolation Linux n’est pas disponible).
+- `JEDI_SANDBOX_NETWORK=` — `isolated` par défaut : le sandbox local coupe Internet via `unshare(CLONE_NEWNET)`. Mettre `full` pour donner au sandbox local l’accès Internet complet de l’hôte tout en conservant les namespaces user/pid/ipc/mount, le montage RO, l’environnement assaini et les rlimits. À réserver aux cibles de confiance : le code exécuté partage alors la pile réseau de l’hôte.
 - `JEDI_PWN_NATIVE_EXEC=` — **Laisser vide** sauf dans un conteneur isolé dédié.
 - `JEDI_ALLOWED_REMOTE_HOSTS=` — **Laisser vide** (adresse locale uniquement par défaut).
 - `JEDI_CONTROL_URL=` — Optionnel : renseigne l’adresse d’un serveur Jedi distant pour y envoyer les tâches Docker.
@@ -98,7 +99,7 @@ npm run docker:down           # Arrêt des conteneurs
 ## Garanties de sécurité
 
 - **Dossiers verrouillés par défaut** : sans réglage particulier, Jedi ne peut lire que le dossier de travail courant et bloque les fichiers sensibles (`.env`, clés SSH, base interne, liens symboliques détournés).
-- **Isolation stricte** : toute exécution dynamique vérifie l’isolation Linux et refuse de démarrer sinon.
+- **Isolation stricte** : toute exécution dynamique vérifie l’isolation Linux (namespaces) et refuse de démarrer sinon. Le sandbox local bloque Internet par défaut (`CLONE_NEWNET`) ; `JEDI_SANDBOX_NETWORK=full` ouvre explicitement le réseau hôte sans retirer les autres namespaces ni la cible RO.
 - **Preuves vérifiées et conservées** : un rapport ne peut signaler un problème qu’avec un extrait exact issu d’une vraie exécution enregistrée dans la base locale (conservée même si OpenCode redémarre).
 - **Hors-ligne par défaut** : les audits locaux ne transmettent pas ton code vers un service externe.
 - **Tâches longues maîtrisées** : les analyses lourdes tournent en arrière-plan (`jedi_job`) ou sur les conteneurs Docker locaux/distants (`jedi_worker`, avec suivi et annulation).

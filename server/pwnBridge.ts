@@ -6,6 +6,7 @@ import type { ElfDetailedMeta } from '../src/types/architecture.ts';
 import { analyzeElfBinaryComplete, isElfBinary } from '../src/utils/elfAnalyzer.ts';
 import { triageBinaryFile, type BinaryTriageReport } from './binaryFuzzTriage.ts';
 import { buildSanitizedEnv, supportsLinuxUnshare } from './sandboxRunner.ts';
+import { buildUnshareArgs, isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 
 const PWN_TOOLS = [
   'gdb',
@@ -169,6 +170,7 @@ export async function resolveGlibc(binPath: string, bytes: Buffer, elfDetails?: 
   let libcPath: string | undefined;
   let version: string | undefined;
   const canUnshare = await supportsLinuxUnshare();
+  const isolateNetwork = canUnshare && isSandboxNetworkIsolationEnabled();
   if (canUnshare) {
     const runDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-ldd-'));
     try {
@@ -177,7 +179,7 @@ export async function resolveGlibc(binPath: string, bytes: Buffer, elfDetails?: 
       await fs.chmod(targetCopy, 0o555);
       const ldd = await runCmdSafe(
         'unshare',
-        ['-r', '-n', '-i', '-p', '-f', '--mount-proc', 'ldd', targetCopy],
+        [...buildUnshareArgs({ isolateNetwork }), 'ldd', targetCopy],
         { cwd: runDir, env: buildSanitizedEnv(runDir), timeoutMs: 4000 },
       );
       if (ldd.ok) {
@@ -245,6 +247,7 @@ export async function triageBinaryPwn(binaryPath: string): Promise<PwnTriageRepo
   const bytes = await fs.readFile(resolved);
   const base = await triageBinaryFile(resolved);
   const canUnshare = await supportsLinuxUnshare();
+  const isolateNetwork = canUnshare && isSandboxNetworkIsolationEnabled();
   let checksec: Awaited<ReturnType<typeof runCmdSafe>>;
   let ldd: Awaited<ReturnType<typeof runCmdSafe>>;
   let seccomp: Awaited<ReturnType<typeof runCmdSafe>>;
@@ -258,12 +261,12 @@ export async function triageBinaryPwn(binaryPath: string): Promise<PwnTriageRepo
       const sanEnv = buildSanitizedEnv(runDir);
       [checksec, ldd, seccomp, pwnTools] = await Promise.all([
         runCmdSafe('checksec', [`--file=${resolved}`], { timeoutMs: 5000 }),
-        runCmdSafe('unshare', ['-r', '-n', '-i', '-p', '-f', '--mount-proc', 'ldd', targetCopy], {
+        runCmdSafe('unshare', [...buildUnshareArgs({ isolateNetwork }), 'ldd', targetCopy], {
           cwd: runDir,
           env: sanEnv,
           timeoutMs: 4000,
         }),
-        runCmdSafe('unshare', ['-r', '-n', '-i', '-p', '-f', '--mount-proc', 'seccomp-tools', 'dump', targetCopy], {
+        runCmdSafe('unshare', [...buildUnshareArgs({ isolateNetwork }), 'seccomp-tools', 'dump', targetCopy], {
           cwd: runDir,
           env: sanEnv,
           timeoutMs: 10_000,
@@ -371,6 +374,7 @@ export async function runBinaryLocal(params: {
   const binPath = path.join(runDir, 'target.bin');
   const usePrlimit = await prlimitAvailable();
   const canUnshare = params.isolateNetwork !== false ? await supportsLinuxUnshare() : false;
+  const isolateNetwork = canUnshare && isSandboxNetworkIsolationEnabled();
 
   try {
     await fs.copyFile(resolved, binPath);
@@ -378,7 +382,7 @@ export async function runBinaryLocal(params: {
 
     const baseCmd = canUnshare ? 'unshare' : binPath;
     const baseArgs = canUnshare
-      ? ['-r', '-n', '-i', '-p', '-f', '--mount-proc', binPath, ...argv]
+      ? [...buildUnshareArgs({ isolateNetwork }), binPath, ...argv]
       : argv;
     const finalCmd = usePrlimit ? 'prlimit' : baseCmd;
     const finalArgs = usePrlimit ? ['--core=0', '--', baseCmd, ...baseArgs] : baseArgs;
@@ -412,7 +416,7 @@ export async function runBinaryLocal(params: {
           stderr,
           durationMs: Date.now() - start,
           timedOut,
-          networkIsolated: canUnshare,
+          networkIsolated: isolateNetwork,
           argv,
         });
       };
@@ -624,6 +628,7 @@ async function runPythonInSandbox(params: {
   const start = Date.now();
   const timeoutMs = Math.max(500, Math.min(params.timeoutMs ?? 20_000, 120_000));
   const canUnshare = params.isolateNetwork ? await supportsLinuxUnshare() : false;
+  const isolateNetwork = canUnshare && isSandboxNetworkIsolationEnabled();
   try {
     await fs.writeFile(path.join(runDir, params.fileName), params.code, 'utf8');
     let mountedBinary: string | undefined;
@@ -646,7 +651,7 @@ async function runPythonInSandbox(params: {
     const scriptPath = path.join(runDir, params.fileName);
     const cmd = canUnshare ? 'unshare' : 'python3';
     const args = canUnshare
-      ? ['-r', '-n', '-i', '-p', '-f', '--mount-proc', 'python3', scriptPath]
+      ? [...buildUnshareArgs({ isolateNetwork }), 'python3', scriptPath]
       : [scriptPath];
     const res = await new Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }>((resolve) => {
       const child = spawn(cmd, args, {
@@ -707,7 +712,7 @@ async function runPythonInSandbox(params: {
       stderr: res.stderr.slice(0, 64 * 1024),
       durationMs: Date.now() - start,
       scriptPath,
-      networkIsolated: canUnshare,
+      networkIsolated: isolateNetwork,
       mountedBinary,
     };
   } finally {
@@ -719,8 +724,9 @@ async function runPythonInSandbox(params: {
 /**
  * Executes an agent/CLI-provided pwntools script. The target binary (if any) is
  * mounted read-only as `./target.bin` and exposed through $JEDI_TARGET / $PWN_TARGET.
- * Local scripts run inside CLONE_NEWNET when unshare is available; remote/GDB
- * modes can opt out with isolateNetwork=false.
+ * Local scripts run inside CLONE_NEWNET when network isolation is active
+ * (`JEDI_SANDBOX_NETWORK` != full) and inside other unshare namespaces only in
+ * full-network mode. Remote/GDB modes can opt out with isolateNetwork=false.
  */
 export async function runPwntoolsScript(params: {
   script: string;
