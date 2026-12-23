@@ -1,0 +1,122 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "jedi": {
+        "type": "local",
+        "command": ["node", "mcp/launch.mjs"],
+        "env": {
+          "JEDI_MCP_MAX_OUTPUT_BYTES": "49152"
+        },
+        "disabled": false
+      }
+    }
+  },
+  "permissions": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "read",
+      "resource": "*.env",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.env.*",
+      "effect": "deny"
+    },
+    {
+      "action": "jedi_health",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_triage_binary",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_inspect_source",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_list_gadgets",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_analyze_ghidra",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_xref_surface",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_diff_binaries",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_knowledge",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_job",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "jedi_run_binary",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "jedi_sandbox_command",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "jedi_find_crash_offset",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "jedi_symbolic_and_pwn",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "jedi_fuzz",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "jedi_diff_test",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "jedi_audit_and_verify",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "jedi_save_report",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "jedi_worker",
+      "resource": "*",
+      "effect": "ask"
+    }
+  ]
+}

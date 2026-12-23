@@ -1,0 +1,40 @@
+{
+  "name": "react-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "PORT=3000 HOST=0.0.0.0 JEDI_ALLOW_INSECURE_BIND=1 tsx server.ts",
+    "docker:up": "docker compose up -d --build",
+    "docker:up:pwn": "docker compose --profile pwn up -d --build",
+    "docker:down": "docker compose down",
+    "docker:doctor": "./scripts/doctor.sh",
+    "docker:logs": "docker compose logs -f",
+    "cli": "tsx cli/jedi.ts",
+    "mcp": "tsx mcp/jedi-mcp-server.ts",
+    "test": "tsx --test server/*.test.ts src/data/*.test.ts src/utils/*.test.ts",
+    "test:mcp": "tsx --test mcp/*.test.ts",
+    "test:isolation": "bash scripts/test-isolation.sh",
+    "test:isolation:static": "bash scripts/test-isolation.sh --static-only",
+    "build:mcp": "esbuild mcp/jedi-mcp-server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/jedi-mcp-server.mjs",
+    "build": "tsc --noEmit && npm run build:mcp",
+    "start": "tsx server.ts",
+    "clean": "rm -rf dist server.js artifacts",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.7",
+    "@google/genai": "^3.9.0",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "tree-sitter-wasms": "^0.1.13",
+    "web-tree-sitter": "0.24.7"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.14.0",
+    "esbuild": "^0.28.0",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2"
+  }
+}

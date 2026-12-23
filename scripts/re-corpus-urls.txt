@@ -1,0 +1,120 @@
+# Manifeste du corpus public RE / sécurité de Jedi (téléchargé hors dépôt Git dans .jedi-store/re-corpus/)
+# Format : catégorie|tags|titre|url — une source par ligne, commentaires # ignorés.
+# Utilisé par : ./scripts/fetch-re-corpus.sh
+#               npm run cli -- re-kb --import-urls scripts/re-corpus-urls.txt --cache-dir .jedi-store/re-corpus
+
+# --- Taxonomies, annuaires et bases de connaissances ---
+taxonomy|awesome,reverse-engineering,index,taxonomy|Awesome Reverse Engineering (morluto)|https://raw.githubusercontent.com/morluto/awesome-reverse-engineering/main/README.md
+taxonomy|awesome,ai,reverse-engineering,index|Awesome AI Reverse Engineering (zhuyansen)|https://raw.githubusercontent.com/zhuyansen/awesome-ai-reverse-engineering/main/README.md
+taxonomy|awesome,mcp,reverse-engineering,index|Awesome RE MCP (crowdere)|https://raw.githubusercontent.com/crowdere/Awesome-RE-MCP/main/README.md
+taxonomy|awesome,bug-bounty,tools,index|Awesome Bug Bounty Tools (vavkamil)|https://raw.githubusercontent.com/vavkamil/awesome-bugbounty-tools/main/README.md
+taxonomy|awesome,bug-bounty,writeups,index|Awesome Bugbounty Writeups (devanshbatham)|https://raw.githubusercontent.com/devanshbatham/Awesome-Bugbounty-Writeups/master/README.md
+taxonomy|bug-bounty,writeups,index|Bug Bounty Reference (ngalongc)|https://raw.githubusercontent.com/ngalongc/bug-bounty-reference/master/README.md
+taxonomy|bug-bounty,cheatsheet|Bug Bounty Cheatsheet (EdOverflow)|https://raw.githubusercontent.com/EdOverflow/bugbounty-cheatsheet/master/README.md
+taxonomy|bug-bounty,roadmap,learning|Bug Bounty Roadmaps (1ndianl33t)|https://raw.githubusercontent.com/1ndianl33t/Bug-Bounty-Roadmaps/master/README.md
+taxonomy|hackerone,reports,writeups|HackerOne Reports (reddelexc)|https://raw.githubusercontent.com/reddelexc/hackerone-reports/master/README.md
+taxonomy|awesome,pentest,security,index|Awesome Pentest (enaqx)|https://raw.githubusercontent.com/enaqx/awesome-pentest/master/README.md
+taxonomy|awesome,infosec,index|Awesome Infosec (onlurking)|https://raw.githubusercontent.com/onlurking/awesome-infosec/master/readme.md
+taxonomy|awesome,forensics,dfir,index|Awesome Forensics (cugu)|https://raw.githubusercontent.com/cugu/awesome-forensics/master/README.md
+taxonomy|awesome,malware,analysis,index|Awesome Malware Analysis (rshipp)|https://raw.githubusercontent.com/rshipp/awesome-malware-analysis/master/README.md
+taxonomy|awesome,ctf,index|Awesome CTF (apsdehal)|https://raw.githubusercontent.com/apsdehal/awesome-ctf/master/README.md
+taxonomy|awesome,web-security,index|Awesome Web Security (qazbnm456)|https://raw.githubusercontent.com/qazbnm456/awesome-web-security/master/README.md
+taxonomy|web,payloads,cheatsheet|Payloads All The Things (swisskyrepo)|https://raw.githubusercontent.com/swisskyrepo/PayloadsAllTheThings/master/README.md
+taxonomy|security,learning,awesome|The Book of Secret Knowledge (trimstray)|https://raw.githubusercontent.com/trimstray/the-book-of-secret-knowledge/master/README.md
+taxonomy|hacktricks,pentest,index|HackTricks (index principal)|https://raw.githubusercontent.com/HackTricks-wiki/hacktricks/master/src/README.md
+taxonomy|ctf-wiki,ctf,learning|CTF Wiki (README)|https://raw.githubusercontent.com/ctf-wiki/ctf-wiki/master/README.md
+taxonomy|web,vulnerabilities,labs|Vulhub (README)|https://raw.githubusercontent.com/vulhub/vulhub/master/README.md
+
+# --- Write-ups, recherches vulnérabilités et archives CTF ---
+writeup|project-zero,0day,in-the-wild|Project Zero 0-days In-The-Wild|https://raw.githubusercontent.com/googleprojectzero/0days-in-the-wild/master/README.md
+writeup|project-zero,tools,research|Project Zero Docs & Tools (p0tools)|https://raw.githubusercontent.com/googleprojectzero/p0tools/master/README.md
+writeup|google,security-research,vulnerabilities|Google Security Research (README)|https://raw.githubusercontent.com/google/security-research/master/README.md
+writeup|oss-fuzz,vulnerabilities,osv|OSS-Fuzz Vulnerabilities (README)|https://raw.githubusercontent.com/google/oss-fuzz-vulns/main/README.md
+writeup|javascript,v8,sandbox,cve|JS Vulnerability DB (tunz)|https://raw.githubusercontent.com/tunz/js-vuln-db/master/README.md
+writeup|ctf,google,writeups|Google CTF Writeups (README)|https://raw.githubusercontent.com/google/google-ctf/master/README.md
+writeup|ctf,pwn,writeups|Plaid Parliament of Pwning Writeups|https://raw.githubusercontent.com/pwning/public-writeup/master/README.md
+writeup|ctf,pwn,pwntools,writeups|pwntools Writeups (Gallopsled)|https://raw.githubusercontent.com/Gallopsled/pwntools-write-ups/master/README.md
+writeup|pwn,notes,learning|Pwn Notes (ir0nstone)|https://raw.githubusercontent.com/ir0nstone/pwn-notes/master/README.md
+
+# --- Exploitation, heap, noyau et techniques offensives ---
+exploitation|heap,glibc,tcache,how2heap|How2Heap (shellphish)|https://raw.githubusercontent.com/shellphish/how2heap/master/README.md
+exploitation|kernel,lpe,exploitation,learning|Linux Kernel Exploitation (xairy)|https://raw.githubusercontent.com/xairy/linux-kernel-exploitation/master/README.md
+exploitation|kernel,exploitation,writeups|Kernel Exploit Factory (bsauce)|https://raw.githubusercontent.com/bsauce/kernel-exploit-factory/master/README.md
+exploitation|pwn,learning,exercises|RPISEC Modern Binary Exploitation (MBE)|https://raw.githubusercontent.com/RPISEC/MBE/master/README.md
+exploitation|exploit-dev,notes,learning|Tactical Exploitation (0xdea)|https://raw.githubusercontent.com/0xdea/tactical-exploitation/master/README.md
+
+# --- Outils RE, décompilation, instrumentation et MCP ---
+tool_docs|ghidra,decompiler,reverse-engineering|Ghidra (README)|https://raw.githubusercontent.com/NationalSecurityAgency/ghidra/master/README.md
+tool_docs|ghidra,diffing,diff|Ghidriff (clearbluejar)|https://raw.githubusercontent.com/clearbluejar/ghidriff/main/README.md
+tool_docs|diffing,diaphora,ghidra|Diaphora (joxeankoret)|https://raw.githubusercontent.com/joxeankoret/diaphora/master/README.md
+tool_docs|diffing,bindiff,binaries|BinDiff (google)|https://raw.githubusercontent.com/google/bindiff/main/README.md
+tool_docs|radare2,reverse-engineering|radare2 (README)|https://raw.githubusercontent.com/radareorg/radare2/master/README.md
+tool_docs|radare2,book,learning|radare2 Book (sommaire)|https://raw.githubusercontent.com/radareorg/radare2-book/master/src/SUMMARY.md
+tool_docs|radare2,mcp,agent|radare2-mcp|https://raw.githubusercontent.com/radareorg/radare2-mcp/main/README.md
+tool_docs|rizin,reverse-engineering|Rizin (README)|https://raw.githubusercontent.com/rizinorg/rizin/dev/README.md
+tool_docs|rizin,cutter,gui|Cutter (README)|https://raw.githubusercontent.com/rizinorg/cutter/master/README.md
+tool_docs|decompiler,retdec|RetDec (avast)|https://raw.githubusercontent.com/avast/retdec/master/README.md
+tool_docs|pwntools,pwn|pwntools (README)|https://raw.githubusercontent.com/Gallopsled/pwntools/dev/README.md
+tool_docs|gdb,pwndbg,pwn|pwndbg (README)|https://raw.githubusercontent.com/pwndbg/pwndbg/dev/README.md
+tool_docs|gdb,gef,pwn|GEF (hugsy)|https://raw.githubusercontent.com/hugsy/gef/master/README.md
+tool_docs|seccomp,orw,pwn|seccomp-tools (david942j)|https://raw.githubusercontent.com/david942j/seccomp-tools/master/README.md
+tool_docs|one-gadget,libc,pwn|one_gadget (david942j)|https://raw.githubusercontent.com/david942j/one_gadget/master/README.md
+tool_docs|libc,database,pwn|libc-database (niklasb)|https://raw.githubusercontent.com/niklasb/libc-database/master/README.md
+tool_docs|rop,gadgets,ropgadget|ROPgadget (JonathanSalwan)|https://raw.githubusercontent.com/JonathanSalwan/ROPgadget/master/README.md
+tool_docs|rop,ropper,gadgets|Ropper (sashs)|https://raw.githubusercontent.com/sashs/ropper/master/README.md
+tool_docs|capstone,disassembly|Capstone (README)|https://raw.githubusercontent.com/capstone-engine/capstone/master/README.md
+tool_docs|unicorn,emulation|Unicorn Engine (README)|https://raw.githubusercontent.com/unicorn-engine/unicorn/master/README.md
+tool_docs|keystone,assembler|Keystone Engine (README)|https://raw.githubusercontent.com/keystone-engine/keystone/master/README.md
+tool_docs|lief,elf,pe,parsing|LIEF (README)|https://raw.githubusercontent.com/lief-project/LIEF/main/README.md
+tool_docs|z3,smt,symbolic|Z3 (README)|https://raw.githubusercontent.com/z3prover/z3/master/README.md
+tool_docs|angr,symbolic,concolic|angr (README)|https://raw.githubusercontent.com/angr/angr/master/README.md
+tool_docs|angr,symbolic,docs|angr-doc (README)|https://raw.githubusercontent.com/angr/angr-doc/master/README.md
+tool_docs|triton,symbolic,concolic|Triton (JonathanSalwan)|https://raw.githubusercontent.com/JonathanSalwan/Triton/master/README.md
+tool_docs|manticore,symbolic,execution|Manticore (trailofbits)|https://raw.githubusercontent.com/trailofbits/manticore/master/README.md
+tool_docs|qiling,emulation,firmware|Qiling Framework (README)|https://raw.githubusercontent.com/qilingframework/qiling/dev/README.md
+tool_docs|frida,instrumentation,dynamic|Frida (README)|https://raw.githubusercontent.com/frida/frida/main/README.md
+tool_docs|yara,pattern-matching,malware|YARA (VirusTotal)|https://raw.githubusercontent.com/VirusTotal/yara/master/README.md
+tool_docs|capa,capabilities,malware|Capa (mandiant)|https://raw.githubusercontent.com/mandiant/capa/master/README.md
+tool_docs|floss,strings,obfuscation,malware|FLOSS (mandiant)|https://raw.githubusercontent.com/mandiant/flare-floss/master/README.md
+tool_docs|binwalk,firmware,embedded|Binwalk (ReFirmLabs)|https://raw.githubusercontent.com/ReFirmLabs/binwalk/master/README.md
+tool_docs|firmware,iot,analysis|Firmware Analysis Toolkit (attify)|https://raw.githubusercontent.com/attify/firmware-analysis-toolkit/master/README.md
+tool_docs|firmware,emulation|Firmadyne (README)|https://raw.githubusercontent.com/firmadyne/firmadyne/master/README.md
+tool_docs|ghidra,mcp,agent|GhidraMCP (LaurieWired)|https://raw.githubusercontent.com/LaurieWired/GhidraMCP/main/README.md
+tool_docs|ida,mcp,agent|IDA Pro MCP (mrexodia)|https://raw.githubusercontent.com/mrexodia/ida-pro-mcp/main/README.md
+tool_docs|mcp,agent,reverse-engineering|Revula (president-xd)|https://raw.githubusercontent.com/president-xd/revula/main/README.md
+tool_docs|mcp,agent,reverse-engineering|Reverse Engineering Assistant / ReVa (cyberkaida)|https://raw.githubusercontent.com/cyberkaida/reverse-engineering-assistant/main/README.md
+tool_docs|mcp,agent,reverse-engineering|REA: Reverse Engineer Anything (morluto)|https://raw.githubusercontent.com/morluto/rea/main/README.md
+
+# --- Fuzzing, harnesses, corpus et couverture ---
+fuzzing|afl,afl++,fuzzing|AFL++ (README)|https://raw.githubusercontent.com/AFLplusplus/AFLplusplus/dev/README.md
+fuzzing|afl,afl++,fuzzing,docs|AFL++ Fuzzing In Depth|https://raw.githubusercontent.com/AFLplusplus/AFLplusplus/dev/docs/fuzzing_in_depth.md
+fuzzing|afl,afl++,faq,docs|AFL++ FAQ|https://raw.githubusercontent.com/AFLplusplus/AFLplusplus/dev/docs/FAQ.md
+fuzzing|afl,afl++,approach,docs|AFL++ afl-fuzz Approach|https://raw.githubusercontent.com/AFLplusplus/AFLplusplus/dev/docs/afl-fuzz_approach.md
+fuzzing|afl,afl++,docs|AFL++ Docs Index|https://raw.githubusercontent.com/AFLplusplus/AFLplusplus/dev/docs/README.md
+fuzzing|libfuzzer,llvm,fuzzing|LibFuzzer Documentation (LLVM)|https://raw.githubusercontent.com/llvm/llvm-project/main/llvm/docs/LibFuzzer.md
+fuzzing|oss-fuzz,fuzzing,google|OSS-Fuzz (README)|https://raw.githubusercontent.com/google/oss-fuzz/master/README.md
+fuzzing|oss-fuzz,fuzzing,docs|OSS-Fuzz Docs Index|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/index.md
+fuzzing|oss-fuzz,faq,docs|OSS-Fuzz FAQ|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/faq.md
+fuzzing|oss-fuzz,harness,new-project,docs|OSS-Fuzz New Project Guide|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/getting-started/new_project_guide.md
+fuzzing|oss-fuzz,reproducing,docs|OSS-Fuzz Reproducing|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/advanced-topics/reproducing.md
+fuzzing|oss-fuzz,coverage,docs|OSS-Fuzz Code Coverage|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/advanced-topics/code_coverage.md
+fuzzing|oss-fuzz,corpus,corpora,docs|OSS-Fuzz Corpora|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/advanced-topics/corpora.md
+fuzzing|oss-fuzz,debugging,docs|OSS-Fuzz Debugging|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/advanced-topics/debugging.md
+fuzzing|oss-fuzz,integration,docs|OSS-Fuzz Ideal Integration|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/advanced-topics/ideal_integration.md
+fuzzing|oss-fuzz,fixing,bugs,docs|OSS-Fuzz Bug Fixing Guidance|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/advanced-topics/bug_fixing_guidance.md
+fuzzing|oss-fuzz,fuzz-introspector,docs|OSS-Fuzz Fuzz Introspector|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/advanced-topics/fuzz_introspector.md
+fuzzing|oss-fuzz,ai,target-generation,docs|OSS-Fuzz Target Generation Research|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/research/target_generation.md
+fuzzing|oss-fuzz,links,docs|OSS-Fuzz Useful Links|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/reference/useful_links.md
+fuzzing|oss-fuzz,architecture,docs|OSS-Fuzz Architecture|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/oss-fuzz/architecture.md
+fuzzing|oss-fuzz,environment,docs|OSS-Fuzz Fuzzer Environment|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/further-reading/fuzzer_environment.md
+fuzzing|oss-fuzz,ci,docs|OSS-Fuzz Continuous Integration|https://raw.githubusercontent.com/google/oss-fuzz/master/docs/getting-started/continuous_integration.md
+fuzzing|fuzzing,google,honggfuzz|Honggfuzz (google)|https://raw.githubusercontent.com/google/honggfuzz/master/README.md
+fuzzing|fuzzing,google,index|Google Fuzzing (README)|https://raw.githubusercontent.com/google/fuzzing/master/README.md
+fuzzing|awesome,fuzzing,index|Awesome Fuzzing (secfigo)|https://raw.githubusercontent.com/secfigo/Awesome-Fuzzing/master/README.md
+fuzzing|awesome,directed-fuzzing,index|Awesome Directed Fuzzing (strongcourage)|https://raw.githubusercontent.com/strongcourage/awesome-directed-fuzzing/master/README.md
+fuzzing|awesome,grammar-fuzzing,index|Awesome Grammar Fuzzing (Microsvuln)|https://raw.githubusercontent.com/Microsvuln/Awesome-Grammar-Fuzzing/main/README.md
+fuzzing|testing-handbook,trailofbits,fuzzing|Testing Handbook (trailofbits)|https://raw.githubusercontent.com/trailofbits/testing-handbook/main/README.md
+
+# --- Benchmarks et évaluation agentique ---
+evaluation|benchmark,fuzzingbrain,agent,trajectory|FuzzingBrain-Bench|https://raw.githubusercontent.com/fuzzingbrain/FuzzingBrain-Bench/main/README.md
+evaluation|benchmark,fuzzbench,google,fuzzing|FuzzBench (google)|https://raw.githubusercontent.com/google/fuzzbench/master/README.md

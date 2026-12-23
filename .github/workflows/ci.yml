@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Linux test dependencies
+        run: sudo apt-get update && sudo apt-get install -y gdb
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Run tests
+        run: npm test
+
+      - name: Run MCP server tests
+        run: npm run test:mcp
+
+      - name: Build headless API
+        run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create environment
+        run: |
+          cp .env.example .env
+          printf '\nJEDI_WORKER_TOKEN=ci-validation-placeholder-token\n' >> .env
+
+      - name: Run static isolation checks
+        run: bash scripts/test-isolation.sh --static-only
+
+      - name: Validate Compose configuration (default & pwn profile)
+        run: |
+          docker compose config --quiet
+          docker compose --profile pwn config --quiet
+
+      - name: Upload isolation report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jedi-isolation-report
+          path: artifacts/isolation-report.json
+
+      - name: Build reproducible control plane
+        run: docker build --tag jedi-control:ci .

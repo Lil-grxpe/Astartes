@@ -1,0 +1,242 @@
+# Configuration Système 2 durcie :
+#   - Services internes Firecrawl (Redis, RabbitMQ, PostgreSQL, Playwright) :
+#     réseau pont interne `firecrawl_net` (non exposés sur l'hôte).
+#   - Firecrawl API : exposé uniquement sur 127.0.0.1:3002.
+#   - Worker pwn/kernel : isolé sur `pwn_net` (internal: true, sans accès sortant).
+#   - Worker lourd standard : pont `firecrawl_net` (plus d'exposition des services internes sur l'hôte).
+
+services:
+  jedi-heavy-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      network: host
+    container_name: jedi-heavy-worker
+    init: true
+    restart: unless-stopped
+    networks:
+      - firecrawl_net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      JEDI_CONTROL_URL: ${JEDI_CONTROL_URL:-http://host.docker.internal:3000}
+      JEDI_WORKER_ID: worker-jedi-heavy-docker
+      JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-heavy-worker}"
+      JEDI_WORKER_NAME: ${JEDI_WORKER_NAME:-jedi-heavy-worker-docker}
+      FIRECRAWL_API_URL: http://firecrawl:3002
+      GHIDRA_HOME: /opt/ghidra
+    depends_on:
+      - firecrawl
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 2.0
+    mem_limit: 4g
+    pids_limit: 512
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,exec,size=1g
+
+  # Pwn / Kernel Worker lourd (profil `pwn`, démarrage explicite : --profile pwn)
+  # En réseau hôte comme le reste de la pile sur cette machine.
+  jedi-pwn-worker:
+    profiles: ["pwn"]
+    build:
+      context: .
+      dockerfile: Dockerfile.pwn
+      network: host
+      args:
+        GHIDRA_SHA256: "${GHIDRA_SHA256:-}"
+    container_name: jedi-pwn-worker
+    init: true
+    restart: unless-stopped
+    networks:
+      - pwn_net
+    environment:
+      JEDI_CONTROL_URL: ${JEDI_CONTROL_URL:-http://127.0.0.1:3000}
+      JEDI_WORKER_ID: worker-jedi-pwn-docker
+      JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-pwn-worker}"
+      JEDI_WORKER_NAME: ${JEDI_PWN_WORKER_NAME:-jedi-pwn-worker-docker}
+      JEDI_QEMU_TIMEOUT_MS: ${JEDI_QEMU_TIMEOUT_MS:-15000}
+      GHIDRA_HOME: /opt/ghidra
+    read_only: true
+    cap_drop:
+      - ALL
+    # gdb/gdbserver/valgrind/afl++ exigent ptrace dans ce conteneur dédié.
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - no-new-privileges:true
+      # Profil seccomp par défaut Docker conservé (ptrace autorisé via CAP_SYS_PTRACE).
+      # Si un outil spécifique exige d'autres appels système, fournir un profil JSON dédié.
+    cpus: "${JEDI_PWN_CPU_LIMIT:-2.0}"
+    mem_limit: "${JEDI_PWN_MEM_LIMIT:-4g}"
+    pids_limit: ${JEDI_PWN_PIDS_LIMIT:-256}
+    ulimits:
+      core: 0
+      nofile:
+        soft: 2048
+        hard: 4096
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,exec,size=2g
+      - /var/tmp:rw,nosuid,nodev,exec,size=512m
+      - /home/jedi:rw,nosuid,nodev,exec,size=256m
+
+  # Deep Web Crawler + JS Rendering service (API Firecrawl v2 auto-hébergée)
+  firecrawl:
+    image: ${FIRECRAWL_IMAGE:-ghcr.io/firecrawl/firecrawl:latest}
+    container_name: jedi-firecrawl
+    init: true
+    restart: unless-stopped
+    networks:
+      - firecrawl_net
+    ports:
+      - "127.0.0.1:3002:3002"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3002
+      WORKER_PORT: 3005
+      NUQ_WORKER_START_PORT: 3006
+      ENV: local
+      REDIS_URL: redis://firecrawl-redis:6379
+      REDIS_RATE_LIMIT_URL: redis://firecrawl-redis:6379
+      PLAYWRIGHT_MICROSERVICE_URL: http://playwright-service:3100/scrape
+      # Auth DB activée par défaut (fail-closed). Sur déploiement loopback sans Supabase, définir FIRECRAWL_USE_DB_AUTH=false.
+      USE_DB_AUTHENTICATION: "${FIRECRAWL_USE_DB_AUTH:-true}"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis pour demarrer firecrawl}"
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_HOST: nuq-postgres
+      POSTGRES_PORT: "5432"
+      NUQ_RABBITMQ_URL: amqp://rabbitmq:5672
+      NUM_WORKERS_PER_QUEUE: "8"
+      CRAWL_CONCURRENT_REQUESTS: "10"
+      MAX_CONCURRENT_JOBS: "5"
+      BROWSER_POOL_SIZE: "5"
+      HARNESS_STARTUP_TIMEOUT_MS: "60000"
+    depends_on:
+      firecrawl-redis:
+        condition: service_healthy
+      nuq-postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      playwright-service:
+        condition: service_started
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1.5
+    mem_limit: 4g
+    pids_limit: 512
+
+  playwright-service:
+    image: ${FIRECRAWL_PLAYWRIGHT_IMAGE:-ghcr.io/firecrawl/playwright-service:latest}
+    container_name: jedi-firecrawl-playwright
+    init: true
+    restart: unless-stopped
+    networks:
+      - firecrawl_net
+    environment:
+      PORT: 3100
+      MAX_CONCURRENT_PAGES: "10"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1.0
+    mem_limit: 2g
+    pids_limit: 256
+    tmpfs:
+      - /tmp/.cache:noexec,nosuid,size=1g
+
+  firecrawl-redis:
+    image: redis:7-alpine
+    container_name: jedi-firecrawl-redis
+    init: true
+    restart: unless-stopped
+    networks:
+      - firecrawl_net
+    command: ["redis-server", "--port", "6379", "--protected-mode", "no"]
+    volumes:
+      - firecrawl-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: jedi-firecrawl-rabbitmq
+    init: true
+    restart: unless-stopped
+    networks:
+      - firecrawl_net
+    environment:
+      RABBITMQ_NODENAME: ${RABBITMQ_NODENAME:-rabbit@localhost}
+    volumes:
+      - firecrawl-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.5
+    mem_limit: 1g
+    pids_limit: 256
+
+  nuq-postgres:
+    image: ghcr.io/firecrawl/nuq-postgres:latest
+    container_name: jedi-firecrawl-postgres
+    init: true
+    restart: unless-stopped
+    networks:
+      - firecrawl_net
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis pour demarrer nuq-postgres}"
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    volumes:
+      - firecrawl-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER:-postgres}\" -d \"$${POSTGRES_DB:-postgres}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.5
+    mem_limit: 1g
+    pids_limit: 256
+
+networks:
+  firecrawl_net:
+    driver: bridge
+  pwn_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  firecrawl-redis-data:
+    name: jedi-firecrawl-redis-data
+  firecrawl-rabbitmq-data:
+    name: jedi-firecrawl-rabbitmq-data
+  firecrawl-postgres-data:
+    name: jedi-firecrawl-postgres-data

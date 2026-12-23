@@ -1,0 +1,76 @@
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    wget \
+    unzip \
+    xz-utils \
+    git \
+    python3 \
+    python3-pip \
+    build-essential \
+    gcc \
+    g++ \
+    file \
+    binutils \
+    elfutils \
+    gdb \
+    gdbserver \
+    strace \
+    ltrace \
+    valgrind \
+    openjdk-21-jdk \
+    golang-go \
+    rustc \
+    cargo \
+    php-cli \
+    qemu-user \
+    qemu-user-static \
+    wine \
+    apktool \
+    libnss3 \
+    libatk1.0-0 \
+    libatk-bridge2.0-0 \
+    libcups2 \
+    libdrm2 \
+    libxkbcommon0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxrandr2 \
+    libgbm1 \
+    libasound2t64 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 22
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Ghidra Headless (NSA official release)
+ENV GHIDRA_VERSION=11.3.1
+ENV GHIDRA_HOME=/opt/ghidra
+ARG GHIDRA_SHA256=""
+RUN curl -fsSL "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_20250219.zip" -o /tmp/ghidra.zip \
+    && if [ -n "$GHIDRA_SHA256" ]; then echo "${GHIDRA_SHA256}  /tmp/ghidra.zip" | sha256sum -c -; fi \
+    && unzip -q /tmp/ghidra.zip -d /opt \
+    && mv /opt/ghidra_* /opt/ghidra \
+    && rm -f /tmp/ghidra.zip
+
+RUN useradd --create-home --shell /bin/bash --uid 10001 jedi
+
+WORKDIR /opt/jedi-worker
+COPY jedi-worker.mjs /opt/jedi-worker/jedi-worker.mjs
+COPY ghidra /opt/jedi-worker/ghidra
+
+# Playwright Chromium in shared read-only path for non-root worker execution
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN npm init -y && npm install playwright && npx playwright install chromium \
+    && chmod -R a+rX /opt/playwright \
+    && chown -R jedi:jedi /opt/jedi-worker
+
+USER jedi
+CMD ["node", "/opt/jedi-worker/jedi-worker.mjs"]

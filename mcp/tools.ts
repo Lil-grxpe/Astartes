@@ -1,0 +1,2199 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {
+  detectCoverageFuzzers,
+  generateFuzzHarness,
+  runAflFuzzCampaign,
+  runLibFuzzerCampaign,
+} from '../server/aflFuzzRunner.ts';
+import { sliceProgramAst } from '../server/astSlicer.ts';
+import { diffBinaries } from '../server/binaryDiffer.ts';
+import { findCrashOffset } from '../server/crashTriage.ts';
+import { runDifferentialTest } from '../server/differentialTester.ts';
+import { runCoverageGuidedFuzzing } from '../server/fuzzEngine.ts';
+import { runGhidraAnalysis } from '../server/ghidraRunner.ts';
+import { inspectHeapEnvironment } from '../server/heapInspector.ts';
+import { analyzeKernelArtifact, runQemuSystemLocal } from '../server/kernelRunner.ts';
+import { RE_METHODOLOGY_CAPABILITIES } from '../server/limitations.ts';
+import { runMutationTestingInSandbox } from '../server/mutationTester.ts';
+import { runFullAuditPipeline } from '../server/orchestrator.ts';
+import { inspectProtectionSurface } from '../server/protectionInspector.ts';
+import {
+  buildPwnToolMatrix,
+  listGadgets,
+  runBinaryLocal,
+  runPwntoolsScript,
+  runSolveConstraints,
+  triageBinaryPwn,
+} from '../server/pwnBridge.ts';
+import { getReKnowledgeBase } from '../server/reKnowledgeBase.ts';
+import { RE_PLAYBOOKS, selectRePlaybooks } from '../server/rePlaybooks.ts';
+import { exportVerifiedTrajectoriesJsonl } from '../server/reTrajectoryEval.ts';
+import { replayExploitRemote } from '../server/remoteTarget.ts';
+import { supportsLinuxUnshare, verifyPatchInSandbox } from '../server/sandboxRunner.ts';
+import { runConfinedSandboxCommands } from '../server/sandboxToolchain.ts';
+import {
+  NATIVE_PWN_JOB_KINDS,
+  assertPwnNativeExecutionAllowed,
+  getSecurityPolicySnapshot,
+  isPwnNativeExecutionEnabled,
+} from '../server/securityPolicy.ts';
+import { getJediStore } from '../server/storage.ts';
+import { runLightweightSymbolicSeedHelper, type SymbolicTemplateKind } from '../server/symbolicSeedHelper.ts';
+import { probeWebRoutesInSandbox } from '../server/webApiSandbox.ts';
+import {
+  dispatchWorkerJobsForAudit,
+  getWorkerAuthStatus,
+  pickQemuCapability,
+  recommendWorkerJobsForAudit,
+  validateStagingUrl,
+} from '../server/workerManager.ts';
+import { analyzeXrefAttackSurface } from '../server/xrefSurfaceAnalyzer.ts';
+import type {
+  AuditProfile,
+  AuditRunResult,
+  BugReportItem,
+  BugSeverity,
+  SupportedLanguage,
+  WorkerCapabilityId,
+  WorkerJobKind,
+} from '../src/types/audit.ts';
+import {
+  buildArchitectureIndex,
+  findArchitecturePaths,
+  getKHopNeighborhood,
+  searchSymbols,
+} from '../src/utils/architectureIndex.ts';
+import {
+  detectLanguageFromCode,
+  formatBugReportMarkdown,
+  parseArchitectureContext,
+} from '../src/utils/auditLogic.ts';
+import {
+  formatJUnitXmlReport,
+  formatSarifReport,
+} from '../src/utils/exportFormats.ts';
+import type { McpJobManager } from './jobs.ts';
+import type { McpToolSpec } from './protocol.ts';
+import {
+  EvidenceLedger,
+  McpInputError,
+  McpSecurityError,
+  assertNoUnknownKeys,
+  assertRemoteEndpointAllowed,
+  assertSafeInputPath,
+  assertSandboxIsolationReady,
+  getAllowedRootsInfo,
+  getMaxOutputBytes,
+  isUnisolatedExecAllowed,
+  readOptionalBoolean,
+  readOptionalEnum,
+  readOptionalInt,
+  readOptionalString,
+  readOptionalStringArray,
+  readRequiredString,
+} from './security.ts';
+
+const VALID_SOURCE_LANGUAGES = ['typescript', 'javascript', 'python', 'c'] as const;
+const VALID_ALL_LANGUAGES = ['typescript', 'javascript', 'python', 'c', 'binary'] as const;
+const VALID_SEVERITIES = ['critique', 'elevee', 'moyenne', 'faible'] as const;
+const VALID_WORKER_KINDS: readonly WorkerJobKind[] = [
+  'toolchain_test',
+  'qemu_exec',
+  'ghidra_decompile',
+  'playwright_crawl',
+  'wine_pe',
+  'android_apk',
+  'pwn_analysis',
+  'kernel_analysis',
+  'heap_analysis',
+  'afl_fuzz',
+  'xref_surface',
+  'diff_binaries',
+  'differential_test',
+];
+const MAX_WORKER_ARTIFACT_BYTES = 64 * 1024 * 1024;
+
+function normalizeSourceLang(raw: string | undefined, filePath: string, code: string): SupportedLanguage {
+  if (raw && (VALID_SOURCE_LANGUAGES as readonly string[]).includes(raw)) {
+    return raw as SupportedLanguage;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.ts' || ext === '.tsx') return 'typescript';
+  if (ext === '.js' || ext === '.mjs' || ext === '.cjs') return 'javascript';
+  if (ext === '.py') return 'python';
+  if (ext === '.c' || ext === '.h' || ext === '.cc' || ext === '.cpp') return 'c';
+  return detectLanguageFromCode(code);
+}
+
+function summarizeRunForContext(run: AuditRunResult) {
+  return {
+    id: run.id,
+    projectName: run.projectName,
+    targetFunction: run.targetFunction,
+    language: run.language,
+    profile: run.profile,
+    createdAt: run.createdAt,
+    executiveSummary: run.executiveSummary,
+    coverage: run.coverage,
+    fuzzExecutions: run.fuzzReport?.totalExecutions ?? 0,
+    fuzzCounterExamples: run.fuzzReport?.counterExamples.slice(0, 5) ?? [],
+    bugCount: run.bugReports.length,
+    bugs: run.bugReports.slice(0, 10),
+    isolation: run.isolation,
+    limitations: run.limitations,
+    rawRunnerOutputPreview: (run.rawRunnerOutput || '').slice(0, 2000),
+  };
+}
+
+export function createJediMcpTools(ctx: {
+  ledger: EvidenceLedger;
+  jobs: McpJobManager;
+}): McpToolSpec[] {
+  const { ledger, jobs } = ctx;
+
+  return [
+    {
+      name: 'jedi_health',
+      description:
+        'Vérifie l’état du sandbox isolé (unshare), la disponibilité des outils d’analyse/fuzzing/pwn, la politique de sécurité active et les statistiques SQLite.',
+      inputSchema: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(), 'jedi_health');
+        const [unshareAvailable, pwnMatrix, fuzzers] = await Promise.all([
+          supportsLinuxUnshare(),
+          buildPwnToolMatrix(),
+          detectCoverageFuzzers(),
+        ]);
+        const policy = getSecurityPolicySnapshot();
+        const store = getJediStore();
+        const rootsInfo = getAllowedRootsInfo();
+        const kbEntries = getReKnowledgeBase().count();
+        const workers = store.listWorkerNodes();
+        const onlineWorkers = workers.filter((w) => w.status === 'online');
+        const workerAuth = getWorkerAuthStatus(store);
+        const workerCapabilities = Array.from(
+          new Set(onlineWorkers.flatMap((w) => w.capabilities ?? [])),
+        );
+        const failClosedEnabled = !isUnisolatedExecAllowed();
+        const availablePwnTools = pwnMatrix.tools.filter((t) => t.available).map((t) => t.name);
+        const missingPwnTools = pwnMatrix.tools.filter((t) => !t.available).map((t) => t.name);
+        const recommendations: string[] = [];
+
+        if (!unshareAvailable && failClosedEnabled) {
+          recommendations.push(
+            'Isolation Linux absente : les exécutions locales de binaires seront refusées par sécurité. Utilisez les conteneurs Docker ou activez unshare sur l’hôte Linux.',
+          );
+        } else if (!unshareAvailable && !failClosedEnabled) {
+          recommendations.push(
+            'Attention : JEDI_ALLOW_UNISOLATED_EXEC est activé sans isolation Linux. Réservez ce réglage à une machine jetable.',
+          );
+        }
+        if (rootsInfo.source === 'default_cwd') {
+          recommendations.push(
+            'Accès fichiers limité par défaut au dossier courant. Définissez JEDI_MCP_ALLOWED_ROOTS dans .env pour autoriser d’autres dossiers d’audit.',
+          );
+        }
+        if (kbEntries === 0) {
+          recommendations.push(
+            'Base de connaissances vide. Lancez ./scripts/fetch-re-corpus.sh ou importez vos notes Markdown via jedi_knowledge(import_md).',
+          );
+        }
+        if (onlineWorkers.length === 0) {
+          recommendations.push(
+            'Aucun worker Docker en ligne. Pour débloquer Ghidra, QEMU, Wine ou les analyses lourdes, lancez npm run docker:up.',
+          );
+        }
+        if (!pwnMatrix.readyForPwn && missingPwnTools.length > 0) {
+          recommendations.push(
+            `Outils natifs absents en local (${missingPwnTools.slice(0, 6).join(', ')}). Utilisez les conteneurs isolés (--profile pwn) ou installez-les.`,
+          );
+        }
+
+        return {
+          ok: true,
+          mode: 'opencode-mcp-headless',
+          desktopExcluded: true,
+          readiness: {
+            isolationReady: unshareAvailable,
+            failClosedEnabled,
+            filesystemLocked: true,
+            allowedRootsSource: rootsInfo.source,
+            allowedRoots: rootsInfo.roots,
+            knowledgeBasePopulated: kbEntries > 0,
+            knowledgeBaseEntries: kbEntries,
+            workersOnline: onlineWorkers.length,
+            workersTotal: workers.length,
+            workerAuthConfigured: workerAuth.configured,
+            workerAuthSource: workerAuth.source,
+            workerCapabilities,
+            controlUrlConfigured: Boolean((process.env.JEDI_CONTROL_URL ?? '').trim()),
+            playbooksCount: RE_PLAYBOOKS.length,
+            recommendations,
+          },
+          isolation: {
+            unshareAvailable,
+            failClosedEnabled,
+            allowedRootsConfigured: rootsInfo.roots.length,
+            allowedRootsSource: rootsInfo.source,
+            allowedRoots: rootsInfo.roots,
+            maxOutputBytes: getMaxOutputBytes(),
+          },
+          securityPolicy: policy,
+          fuzzers,
+          pwnReady: pwnMatrix.readyForPwn,
+          availablePwnTools,
+          missingPwnTools,
+          pwnTools: pwnMatrix.tools,
+          capabilities: RE_METHODOLOGY_CAPABILITIES,
+          storage: store.getStorageStats(),
+          sessionEvidenceCount: ledger.size(),
+          activeJobs: jobs.list(10),
+        };
+      },
+    },
+
+    {
+      name: 'jedi_triage_binary',
+      description:
+        'Triage binaire ELF/PE (protections PIE/NX/canary/RELRO/seccomp, glibc/tcache/safe-linking, imports risqués, packers/anti-debug/crypto en lecture seule). Ne fait aucun bypass DRM ni crack.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string', description: 'Chemin du binaire cible.' },
+          includeProtectionSurface: { type: 'boolean', description: 'Inclure la détection statique des packers/VM/crypto (défaut: true).' },
+          includeKernelCheck: { type: 'boolean', description: 'Inclure l’analyse noyau (.ko/vmlinux/bzImage).' },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(['binaryPath', 'includeProtectionSurface', 'includeKernelCheck']), 'jedi_triage_binary');
+        const binaryPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'binaire',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const includeProt = readOptionalBoolean(args, 'includeProtectionSurface') ?? true;
+        const includeKernel = readOptionalBoolean(args, 'includeKernelCheck') ?? false;
+
+        const [pwn, protection, kernel] = await Promise.all([
+          triageBinaryPwn(binaryPath),
+          includeProt ? inspectProtectionSurface(binaryPath) : Promise.resolve(undefined),
+          includeKernel ? analyzeKernelArtifact(binaryPath) : Promise.resolve(undefined),
+        ]);
+        return {
+          ok: true,
+          binaryPath,
+          triage: pwn,
+          ...(protection ? { protectionSurface: protection } : {}),
+          ...(kernel ? { kernelReport: kernel } : {}),
+          honestLimits: [
+            'Analyse statique/triage uniquement : ne prouve pas à elle seule l’exploitabilité d’une faille.',
+            ...(includeProt ? ['La détection de protections (packers/DRM/anti-debug) est volontairement légère et lecture seule.'] : []),
+          ],
+        };
+      },
+    },
+
+    {
+      name: 'jedi_inspect_source',
+      description:
+        'Extrait un slice AST minimal d’une fonction cible (signature, complexité, dépendances, prédicats) ou interroge un graphe d’architecture JSON (search/khop/paths) sans saturer le contexte.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          mode: { type: 'string', enum: ['slice', 'arch_query'], description: 'slice (défaut) ou arch_query.' },
+          filePath: { type: 'string', description: 'Chemin du fichier source ou de la carte JSON.' },
+          targetFunction: { type: 'string', description: 'Fonction cible (pour mode=slice).' },
+          language: { type: 'string', enum: [...VALID_SOURCE_LANGUAGES], description: 'Langage optionnel.' },
+          queryMode: { type: 'string', enum: ['search', 'khop', 'paths'], description: 'Mode pour arch_query.' },
+          query: { type: 'string', description: 'Symbole ou motif recherché (pour arch_query).' },
+          toQuery: { type: 'string', description: 'Destination optionnelle (pour queryMode=paths).' },
+          hops: { type: 'integer', minimum: 1, maximum: 5, description: 'Profondeur k-hop (défaut: 2).' },
+        },
+        required: ['filePath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['mode', 'filePath', 'targetFunction', 'language', 'queryMode', 'query', 'toQuery', 'hops']),
+          'jedi_inspect_source',
+        );
+        const mode = readOptionalEnum(args, 'mode', ['slice', 'arch_query'] as const) ?? 'slice';
+        const filePath = assertSafeInputPath(readRequiredString(args, 'filePath', 4096), {
+          label: 'fichier source',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const content = await fs.readFile(filePath, 'utf8');
+        if (content.length > 2 * 1024 * 1024) {
+          throw new McpInputError('Fichier source trop volumineux (> 2 Mio) pour une découpe directe.');
+        }
+
+        if (mode === 'arch_query') {
+          const queryMode = readOptionalEnum(args, 'queryMode', ['search', 'khop', 'paths'] as const) ?? 'search';
+          const query = readRequiredString(args, 'query', 256);
+          const toQuery = readOptionalString(args, 'toQuery', 256);
+          const hops = readOptionalInt(args, 'hops', 1, 5) ?? 2;
+          const arch = parseArchitectureContext(content, query);
+          const index = buildArchitectureIndex(arch);
+          if (queryMode === 'khop') {
+            return {
+              ok: true,
+              totalNodes: index.totalNodes,
+              totalEdges: index.totalEdges,
+              subgraph: getKHopNeighborhood(index, query, hops),
+            };
+          }
+          if (queryMode === 'paths') {
+            return {
+              ok: true,
+              totalNodes: index.totalNodes,
+              totalEdges: index.totalEdges,
+              pathResult: findArchitecturePaths(index, query, toQuery, 5),
+            };
+          }
+          return {
+            ok: true,
+            totalNodes: index.totalNodes,
+            totalEdges: index.totalEdges,
+            hits: searchSymbols(index, query, 12),
+          };
+        }
+
+        const targetFunction = readRequiredString(args, 'targetFunction', 200);
+        const language = normalizeSourceLang(
+          readOptionalEnum(args, 'language', VALID_SOURCE_LANGUAGES),
+          filePath,
+          content,
+        );
+        const slice = await sliceProgramAst({ language, sourceCode: content, targetFunction });
+        return { ok: true, filePath, language, slice };
+      },
+    },
+
+    {
+      name: 'jedi_run_binary',
+      description:
+        'Exécute un binaire ELF dans le sandbox Linux isolé (fail-closed sans unshare, sauf JEDI_ALLOW_UNISOLATED_EXEC=1 explicite). Retourne un evidenceId utilisable dans jedi_save_report.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string' },
+          mode: { type: 'string', enum: ['stdin', 'argv'] },
+          stdin: { type: 'string' },
+          stdinHex: { type: 'string' },
+          stdinBase64: { type: 'string' },
+          argv: { type: 'array', items: { type: 'string' } },
+          timeoutMs: { type: 'integer', minimum: 100, maximum: 60000 },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['binaryPath', 'mode', 'stdin', 'stdinHex', 'stdinBase64', 'argv', 'timeoutMs']),
+          'jedi_run_binary',
+        );
+        const binaryPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'binaire',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const iso = await assertSandboxIsolationReady('jedi_run_binary');
+        const mode = readOptionalEnum(args, 'mode', ['stdin', 'argv'] as const);
+        const stdin = readOptionalString(args, 'stdin', 65_536);
+        const stdinHex = readOptionalString(args, 'stdinHex', 131_072);
+        const stdinBase64 = readOptionalString(args, 'stdinBase64', 131_072);
+        const argv = readOptionalStringArray(args, 'argv', 32, 4096);
+        const timeoutMs = readOptionalInt(args, 'timeoutMs', 100, 60_000) ?? 5000;
+
+        const res = await runBinaryLocal({
+          binaryPath,
+          mode,
+          stdin,
+          stdinHex,
+          stdinBase64,
+          argv,
+          timeoutMs,
+          isolateNetwork: iso.unshareAvailable,
+        });
+        const evidence = ledger.record({
+          tool: 'jedi_run_binary',
+          command: `${path.basename(binaryPath)} ${res.argv.join(' ')}`.trim(),
+          stdout: res.stdout,
+          stderr: res.stderr,
+          extraText: `exitCode=${String(res.exitCode)} signal=${String(res.signal)} timedOut=${String(res.timedOut)}`,
+          exitCode: res.exitCode,
+          signal: res.signal,
+          timedOut: res.timedOut,
+          networkIsolated: res.networkIsolated,
+        });
+        return {
+          ok: true,
+          evidenceId: evidence.id,
+          outputSha256: evidence.outputSha256,
+          ...res,
+          ...(iso.degradedNotice ? { warning: iso.degradedNotice } : {}),
+        };
+      },
+    },
+
+    {
+      name: 'jedi_sandbox_command',
+      description:
+        'Exécute un outil de diagnostic confiné dans le sandbox Jedi (pas de shell, cible montée en lecture seule 0444, réseau bloqué en mode fail-closed). Utiliser {target} dans args pour désigner la cible.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          filePath: { type: 'string', description: 'Fichier source ou binaire cible monté en lecture seule.' },
+          language: { type: 'string', enum: [...VALID_ALL_LANGUAGES] },
+          cmd: { type: 'string', description: 'Nom de l’exécutable autorisé (sans chemin ni shell).' },
+          args: { type: 'array', items: { type: 'string' } },
+          stdin: { type: 'string' },
+          timeoutMs: { type: 'integer', minimum: 1000, maximum: 30000 },
+          allowReadOnlySystemPaths: { type: 'boolean' },
+        },
+        required: ['filePath', 'cmd'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['filePath', 'language', 'cmd', 'args', 'stdin', 'timeoutMs', 'allowReadOnlySystemPaths']),
+          'jedi_sandbox_command',
+        );
+        const filePath = assertSafeInputPath(readRequiredString(args, 'filePath', 4096), {
+          label: 'cible sandbox',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const cmd = readRequiredString(args, 'cmd', 64).trim();
+        if (!/^[a-zA-Z0-9._+-]{1,40}$/.test(cmd)) {
+          throw new McpInputError(`Nom de commande invalide : "${cmd}" (nom simple sans chemin ni métacaractères).`);
+        }
+        const cmdArgs = readOptionalStringArray(args, 'args', 32, 4096) ?? [];
+        const stdin = readOptionalString(args, 'stdin', 65_536);
+        const timeoutMs = readOptionalInt(args, 'timeoutMs', 1000, 30_000) ?? 8000;
+        const allowRo = readOptionalBoolean(args, 'allowReadOnlySystemPaths') ?? false;
+        const rawLang = readOptionalEnum(args, 'language', VALID_ALL_LANGUAGES);
+
+        let language: SupportedLanguage = rawLang ?? 'binary';
+        let sourceCode: string | undefined;
+        if (language !== 'binary') {
+          sourceCode = await fs.readFile(filePath, 'utf8');
+          language = normalizeSourceLang(rawLang, filePath, sourceCode);
+        }
+
+        const traces = await runConfinedSandboxCommands({
+          language,
+          sourceCode,
+          binaryPath: language === 'binary' ? filePath : undefined,
+          binaryFileName: path.basename(filePath),
+          commands: [{ cmd, args: cmdArgs, stdin }],
+          triggeredBy: 'user',
+          timeoutMs,
+          allowReadOnlySystemPaths: allowRo,
+        });
+        const trace = traces[0];
+        if (!trace) {
+          throw new Error('Aucune trace retournée par le sandbox.');
+        }
+        const evidence = ledger.record({
+          tool: 'jedi_sandbox_command',
+          command: `${trace.cmd} ${trace.args.join(' ')}`.trim(),
+          stdout: trace.stdout,
+          stderr: trace.stderr,
+          extraText: `exitCode=${String(trace.exitCode)}`,
+          exitCode: trace.exitCode,
+          networkIsolated: trace.networkIsolated,
+        });
+        return {
+          ok: trace.exitCode === 0,
+          evidenceId: evidence.id,
+          outputSha256: evidence.outputSha256,
+          trace,
+        };
+      },
+    },
+
+    {
+      name: 'jedi_find_crash_offset',
+      description:
+        'Exécute un binaire ELF sous gdb dans un contexte isolé (fail-closed sans unshare) avec motif cyclique De Bruijn afin de capturer signal, registres et offset de contrôle RIP.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string' },
+          mode: { type: 'string', enum: ['stdin', 'argv'] },
+          input: { type: 'string' },
+          cyclicLength: { type: 'integer', minimum: 16, maximum: 65536 },
+          timeoutMs: { type: 'integer', minimum: 500, maximum: 30000 },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['binaryPath', 'mode', 'input', 'cyclicLength', 'timeoutMs']),
+          'jedi_find_crash_offset',
+        );
+        const binaryPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'binaire',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const iso = await assertSandboxIsolationReady('jedi_find_crash_offset');
+        const mode = readOptionalEnum(args, 'mode', ['stdin', 'argv'] as const) ?? 'stdin';
+        const input = readOptionalString(args, 'input', 65_536);
+        const cyclicLength = readOptionalInt(args, 'cyclicLength', 16, 65_536);
+        const timeoutMs = readOptionalInt(args, 'timeoutMs', 500, 30_000) ?? 10_000;
+
+        const result = await findCrashOffset({
+          binaryPath,
+          mode,
+          input,
+          cyclicLength,
+          timeoutMs,
+        });
+        const evidence = ledger.record({
+          tool: 'jedi_find_crash_offset',
+          command: `gdb-crash ${path.basename(binaryPath)} mode=${mode}`,
+          stdout: JSON.stringify(result),
+          stderr: '',
+          exitCode: result.exitCode,
+          signal: result.signal,
+          timedOut: result.timedOut,
+          networkIsolated: iso.isolated,
+        });
+        return {
+          ok: result.verdict !== 'gdb_unavailable',
+          evidenceId: evidence.id,
+          outputSha256: evidence.outputSha256,
+          result,
+          ...(iso.degradedNotice ? { warning: iso.degradedNotice } : {}),
+        };
+      },
+    },
+
+    {
+      name: 'jedi_list_gadgets',
+      description:
+        'Énumère les gadgets ROP d’un binaire ELF en lecture seule (ROPgadget, ropper ou scan intégré x86-64 limité).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string' },
+          filter: { type: 'string' },
+          maxGadgets: { type: 'integer', minimum: 1, maximum: 500 },
+          depth: { type: 'integer', minimum: 2, maximum: 15 },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(['binaryPath', 'filter', 'maxGadgets', 'depth']), 'jedi_list_gadgets');
+        const binaryPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'binaire',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const filter = readOptionalString(args, 'filter', 120);
+        const maxGadgets = readOptionalInt(args, 'maxGadgets', 1, 500) ?? 60;
+        const depth = readOptionalInt(args, 'depth', 2, 15) ?? 8;
+        return listGadgets({ binaryPath, filter, maxGadgets, depth });
+      },
+    },
+
+    {
+      name: 'jedi_analyze_ghidra',
+      description:
+        'Décompilation ciblée Ghidra Headless (cache SHA-256, renommage optionnel). Recommandé avec async=true sur les gros binaires.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string' },
+          targetFunction: { type: 'string' },
+          renameSpec: { type: 'string' },
+          timeoutMs: { type: 'integer', minimum: 5000, maximum: 300000 },
+          async: { type: 'boolean', description: 'Exécuter en tâche de fond et retourner un jobId.' },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['binaryPath', 'targetFunction', 'renameSpec', 'timeoutMs', 'async']),
+          'jedi_analyze_ghidra',
+        );
+        const binaryPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'binaire',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const targetFunction = readOptionalString(args, 'targetFunction', 200);
+        const renameSpec = readOptionalString(args, 'renameSpec', 2000);
+        const timeoutMs = readOptionalInt(args, 'timeoutMs', 5000, 300_000) ?? 90_000;
+        const runAsync = readOptionalBoolean(args, 'async') ?? false;
+
+        const exec = () => runGhidraAnalysis({ binaryPath, targetFunction, renameSpec, timeoutMs });
+        if (runAsync) {
+          const job = jobs.start({
+            tool: 'jedi_analyze_ghidra',
+            label: path.basename(binaryPath),
+            timeoutMs: timeoutMs + 10_000,
+            runner: async () => exec(),
+          });
+          return { ok: true, async: true, job };
+        }
+        return exec();
+      },
+    },
+
+    {
+      name: 'jedi_xref_surface',
+      description:
+        'Cartographie la surface d’attaque par cross-references et atteignabilité source→sink (Ghidra ou fallback objdump/ELF). Supporte async=true.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string' },
+          useGhidra: { type: 'boolean' },
+          maxDepth: { type: 'integer', minimum: 1, maximum: 12 },
+          maxPaths: { type: 'integer', minimum: 1, maximum: 200 },
+          async: { type: 'boolean' },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['binaryPath', 'useGhidra', 'maxDepth', 'maxPaths', 'async']),
+          'jedi_xref_surface',
+        );
+        const binaryPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'binaire',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const useGhidra = readOptionalBoolean(args, 'useGhidra') ?? true;
+        const maxDepth = readOptionalInt(args, 'maxDepth', 1, 12) ?? 6;
+        const maxPaths = readOptionalInt(args, 'maxPaths', 1, 200) ?? 50;
+        const runAsync = readOptionalBoolean(args, 'async') ?? false;
+
+        const exec = () => analyzeXrefAttackSurface({ binaryPath, useGhidra, maxDepth, maxPaths });
+        if (runAsync) {
+          const job = jobs.start({
+            tool: 'jedi_xref_surface',
+            label: path.basename(binaryPath),
+            timeoutMs: 120_000,
+            runner: async () => exec(),
+          });
+          return { ok: true, async: true, job };
+        }
+        return exec();
+      },
+    },
+
+    {
+      name: 'jedi_diff_binaries',
+      description:
+        'Compare deux versions d’un binaire (patch diffing v1 vs v2) via Ghidra ou fallback objdump normalisé. Supporte async=true.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPathA: { type: 'string' },
+          binaryPathB: { type: 'string' },
+          useGhidra: { type: 'boolean' },
+          async: { type: 'boolean' },
+        },
+        required: ['binaryPathA', 'binaryPathB'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(['binaryPathA', 'binaryPathB', 'useGhidra', 'async']), 'jedi_diff_binaries');
+        const binaryPathA = assertSafeInputPath(readRequiredString(args, 'binaryPathA', 4096), {
+          label: 'binaire A',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const binaryPathB = assertSafeInputPath(readRequiredString(args, 'binaryPathB', 4096), {
+          label: 'binaire B',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const useGhidra = readOptionalBoolean(args, 'useGhidra') ?? true;
+        const runAsync = readOptionalBoolean(args, 'async') ?? false;
+
+        const exec = () => diffBinaries({ binaryPathA, binaryPathB, useGhidra });
+        if (runAsync) {
+          const job = jobs.start({
+            tool: 'jedi_diff_binaries',
+            label: `${path.basename(binaryPathA)} vs ${path.basename(binaryPathB)}`,
+            timeoutMs: 120_000,
+            runner: async () => exec(),
+          });
+          return { ok: true, async: true, job };
+        }
+        return exec();
+      },
+    },
+
+    {
+      name: 'jedi_fuzz',
+      description:
+        'Fuzzing guidé par couverture : détection (detect), génération de harness C/C++ (harness), campagne source greybox (source_greybox), AFL++ (afl) ou libFuzzer (libfuzzer). Enregistre un evidenceId et supporte async=true.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['detect', 'harness', 'source_greybox', 'afl', 'libfuzzer'] },
+          filePath: { type: 'string', description: 'Fichier source ou binaire cible.' },
+          targetFunction: { type: 'string', description: 'Fonction cible (source_greybox ou harness).' },
+          language: { type: 'string', enum: ['c', 'cpp', 'typescript', 'javascript', 'python'] },
+          harnessMode: { type: 'string', enum: ['libfuzzer', 'afl_persistent'] },
+          includeHeader: { type: 'string' },
+          budgetMs: { type: 'integer', minimum: 500, maximum: 60000 },
+          maxExecutions: { type: 'integer', minimum: 10, maximum: 5000 },
+          durationSec: { type: 'integer', minimum: 1, maximum: 300 },
+          seed: { type: 'integer', minimum: 0, maximum: 2147483647 },
+          qemuMode: { type: 'boolean' },
+          fileInputArg: { type: 'boolean' },
+          triageCrashes: { type: 'boolean' },
+          async: { type: 'boolean' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set([
+            'action',
+            'filePath',
+            'targetFunction',
+            'language',
+            'harnessMode',
+            'includeHeader',
+            'budgetMs',
+            'maxExecutions',
+            'durationSec',
+            'seed',
+            'qemuMode',
+            'fileInputArg',
+            'triageCrashes',
+            'async',
+          ]),
+          'jedi_fuzz',
+        );
+        const action = readRequiredString(args, 'action', 32) as
+          | 'detect'
+          | 'harness'
+          | 'source_greybox'
+          | 'afl'
+          | 'libfuzzer';
+        const runAsync = readOptionalBoolean(args, 'async') ?? false;
+
+        if (action === 'detect') {
+          return { ok: true, fuzzers: await detectCoverageFuzzers() };
+        }
+        if (action === 'harness') {
+          const targetFunction = readRequiredString(args, 'targetFunction', 120);
+          const mode = readOptionalEnum(args, 'harnessMode', ['libfuzzer', 'afl_persistent'] as const) ?? 'libfuzzer';
+          const lang = readOptionalEnum(args, 'language', ['c', 'cpp'] as const) ?? 'c';
+          const includeHeader = readOptionalString(args, 'includeHeader', 200);
+          return {
+            ok: true,
+            harness: generateFuzzHarness({ targetFunction, mode, language: lang, includeHeader }),
+          };
+        }
+
+        const filePath = assertSafeInputPath(readRequiredString(args, 'filePath', 4096), {
+          label: 'cible fuzzing',
+          mustExist: true,
+          mustBeFile: true,
+        });
+
+        const exec = async () => {
+          if (action === 'source_greybox') {
+            const targetFunction = readRequiredString(args, 'targetFunction', 120);
+            const sourceCode = await fs.readFile(filePath, 'utf8');
+            const rawLang = readOptionalEnum(args, 'language', ['c', 'cpp', 'typescript', 'javascript', 'python'] as const);
+            const language = normalizeSourceLang(rawLang === 'cpp' ? 'c' : rawLang, filePath, sourceCode);
+            const report = await runCoverageGuidedFuzzing({
+              projectName: path.basename(filePath),
+              language,
+              sourceCode,
+              targetFunction,
+              budgetMs: readOptionalInt(args, 'budgetMs', 500, 60_000) ?? 2500,
+              maxExecutions: readOptionalInt(args, 'maxExecutions', 10, 5000) ?? 300,
+              seed: readOptionalInt(args, 'seed', 0, 2_147_483_647) ?? 42,
+            });
+            const evidence = ledger.record({
+              tool: 'jedi_fuzz:source_greybox',
+              command: `fuzz ${path.basename(filePath)}::${targetFunction}`,
+              stdout: JSON.stringify({
+                totalExecutions: report.totalExecutions,
+                counterExamples: report.counterExamples,
+              }),
+              exitCode: report.counterExamples.length > 0 ? 2 : 0,
+              networkIsolated: true,
+            });
+            return {
+              ok: true,
+              evidenceId: evidence.id,
+              outputSha256: evidence.outputSha256,
+              report,
+            };
+          }
+
+          if (action === 'libfuzzer') {
+            const content = await fs.readFile(filePath, 'utf8');
+            const durationSec = readOptionalInt(args, 'durationSec', 1, 300) ?? 10;
+            const rawLang = readOptionalEnum(args, 'language', ['c', 'cpp'] as const);
+            const report = await runLibFuzzerCampaign({
+              sourceFiles: [{ fileName: path.basename(filePath), content }],
+              durationSec,
+              language: rawLang ?? (/\.(cc|cpp|cxx)$/i.test(filePath) ? 'cpp' : 'c'),
+            });
+            const evidence = ledger.record({
+              tool: 'jedi_fuzz:libfuzzer',
+              command: `libfuzzer ${path.basename(filePath)} ${durationSec}s`,
+              stdout: JSON.stringify(report),
+              exitCode: report.available ? 0 : 127,
+              networkIsolated: true,
+            });
+            return {
+              ok: report.available,
+              evidenceId: evidence.id,
+              outputSha256: evidence.outputSha256,
+              report,
+            };
+          }
+
+          const iso = await assertSandboxIsolationReady('jedi_fuzz:afl');
+          const durationSec = readOptionalInt(args, 'durationSec', 1, 300) ?? 15;
+          const report = await runAflFuzzCampaign({
+            binaryPath: filePath,
+            durationSec,
+            qemuMode: readOptionalBoolean(args, 'qemuMode') ?? false,
+            fileInputArg: readOptionalBoolean(args, 'fileInputArg') ?? false,
+            triageCrashes: readOptionalBoolean(args, 'triageCrashes') ?? true,
+          });
+          const evidence = ledger.record({
+            tool: 'jedi_fuzz:afl',
+            command: `afl-fuzz ${path.basename(filePath)} ${durationSec}s`,
+            stdout: JSON.stringify(report),
+            exitCode: report.available ? 0 : 127,
+            networkIsolated: iso.isolated,
+          });
+          return {
+            ok: report.available,
+            evidenceId: evidence.id,
+            outputSha256: evidence.outputSha256,
+            report,
+            ...(iso.degradedNotice ? { warning: iso.degradedNotice } : {}),
+          };
+        };
+
+        if (runAsync) {
+          const job = jobs.start({
+            tool: `jedi_fuzz:${action}`,
+            label: path.basename(filePath),
+            timeoutMs: 360_000,
+            runner: async () => exec(),
+          });
+          return { ok: true, async: true, job };
+        }
+        return exec();
+      },
+    },
+
+    {
+      name: 'jedi_diff_test',
+      description:
+        'Test différentiel entre deux implémentations binaires sur le même corpus/mutations (crashs asymétriques, ASan/UBSan, timeouts, divergences). Enregistre un evidenceId.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPathA: { type: 'string' },
+          binaryPathB: { type: 'string' },
+          mode: { type: 'string', enum: ['stdin', 'argv'] },
+          maxExecutions: { type: 'integer', minimum: 5, maximum: 500 },
+          compareStdout: { type: 'boolean' },
+          async: { type: 'boolean' },
+        },
+        required: ['binaryPathA', 'binaryPathB'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['binaryPathA', 'binaryPathB', 'mode', 'maxExecutions', 'compareStdout', 'async']),
+          'jedi_diff_test',
+        );
+        const binaryPathA = assertSafeInputPath(readRequiredString(args, 'binaryPathA', 4096), {
+          label: 'binaire A',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const binaryPathB = assertSafeInputPath(readRequiredString(args, 'binaryPathB', 4096), {
+          label: 'binaire B',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const iso = await assertSandboxIsolationReady('jedi_diff_test');
+        const mode = readOptionalEnum(args, 'mode', ['stdin', 'argv'] as const) ?? 'stdin';
+        const maxExecutions = readOptionalInt(args, 'maxExecutions', 5, 500) ?? 60;
+        const compareStdout = readOptionalBoolean(args, 'compareStdout') ?? true;
+        const runAsync = readOptionalBoolean(args, 'async') ?? false;
+
+        const exec = async () => {
+          const report = await runDifferentialTest({
+            binaryPathA,
+            binaryPathB,
+            mode,
+            maxExecutions,
+            compareStdout,
+          });
+          const evidence = ledger.record({
+            tool: 'jedi_diff_test',
+            command: `diff-test ${path.basename(binaryPathA)} ${path.basename(binaryPathB)}`,
+            stdout: JSON.stringify({ uniqueFindings: report.uniqueFindings }),
+            exitCode: report.uniqueFindings.length > 0 ? 2 : 0,
+            networkIsolated: iso.isolated,
+          });
+          return {
+            ok: true,
+            evidenceId: evidence.id,
+            outputSha256: evidence.outputSha256,
+            report,
+            ...(iso.degradedNotice ? { warning: iso.degradedNotice } : {}),
+          };
+        };
+
+        if (runAsync) {
+          const job = jobs.start({
+            tool: 'jedi_diff_test',
+            label: `${path.basename(binaryPathA)} vs ${path.basename(binaryPathB)}`,
+            timeoutMs: 180_000,
+            runner: async () => exec(),
+          });
+          return { ok: true, async: true, job };
+        }
+        return exec();
+      },
+    },
+
+    {
+      name: 'jedi_symbolic_and_pwn',
+      description:
+        'Outils spécialisés groupés : sym_seed (aide Z3/angr légère), solve_constraints, inspect_heap, kernel_boot (QEMU-system, exige JEDI_PWN_NATIVE_EXEC=true), pwntools (fail-closed sans unshare en local, allowlist en remote), et remote_replay (allowlist JEDI_ALLOWED_REMOTE_HOSTS).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['sym_seed', 'solve_constraints', 'inspect_heap', 'kernel_boot', 'pwntools', 'remote_replay'],
+          },
+          binaryPath: { type: 'string' },
+          libcPath: { type: 'string' },
+          script: { type: 'string' },
+          kind: { type: 'string', enum: ['z3', 'angr', 'custom'] },
+          template: { type: 'string', enum: ['magic_bytes', 'linear_checksum', 'angr_find_branch', 'custom'] },
+          magicHex: { type: 'string' },
+          targetSum: { type: 'integer', minimum: 0, maximum: 65535 },
+          byteLength: { type: 'integer', minimum: 1, maximum: 128 },
+          findAddress: { type: 'string' },
+          execute: { type: 'boolean' },
+          mode: { type: 'string', enum: ['local', 'gdb', 'remote'] },
+          remote: { type: 'string' },
+          payload: { type: 'string' },
+          payloadHex: { type: 'string' },
+          payloadBase64: { type: 'string' },
+          expect: { type: 'string' },
+          imagePath: { type: 'string' },
+          initrdPath: { type: 'string' },
+          timeoutMs: { type: 'integer', minimum: 500, maximum: 120000 },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set([
+            'action',
+            'binaryPath',
+            'libcPath',
+            'script',
+            'kind',
+            'template',
+            'magicHex',
+            'targetSum',
+            'byteLength',
+            'findAddress',
+            'execute',
+            'mode',
+            'remote',
+            'payload',
+            'payloadHex',
+            'payloadBase64',
+            'expect',
+            'imagePath',
+            'initrdPath',
+            'timeoutMs',
+          ]),
+          'jedi_symbolic_and_pwn',
+        );
+        const action = readRequiredString(args, 'action', 32) as
+          | 'sym_seed'
+          | 'solve_constraints'
+          | 'inspect_heap'
+          | 'kernel_boot'
+          | 'pwntools'
+          | 'remote_replay';
+
+        if (action === 'inspect_heap') {
+          const binaryPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+            label: 'binaire',
+            mustExist: true,
+            mustBeFile: true,
+          });
+          const rawLibc = readOptionalString(args, 'libcPath', 4096);
+          const libcPath = rawLibc
+            ? assertSafeInputPath(rawLibc, { label: 'libc', mustExist: true, mustBeFile: true })
+            : undefined;
+          return { ok: true, report: await inspectHeapEnvironment({ binaryPath, libcPath }) };
+        }
+
+        if (action === 'sym_seed') {
+          const template = (readOptionalEnum(args, 'template', [
+            'magic_bytes',
+            'linear_checksum',
+            'angr_find_branch',
+            'custom',
+          ] as const) ?? 'magic_bytes') as SymbolicTemplateKind;
+          const rawBin = readOptionalString(args, 'binaryPath', 4096);
+          const binaryPath = rawBin
+            ? assertSafeInputPath(rawBin, { label: 'binaire', mustExist: true, mustBeFile: true })
+            : undefined;
+          const execute = readOptionalBoolean(args, 'execute') ?? false;
+          if (execute) {
+            await assertSandboxIsolationReady('jedi_symbolic_and_pwn:sym_seed');
+          }
+          const report = await runLightweightSymbolicSeedHelper({
+            template,
+            binaryPath,
+            magicHex: readOptionalString(args, 'magicHex', 256),
+            targetSum: readOptionalInt(args, 'targetSum', 0, 65_535),
+            byteLength: readOptionalInt(args, 'byteLength', 1, 128) ?? 8,
+            findAddress: readOptionalString(args, 'findAddress', 64),
+            execute,
+            timeoutMs: readOptionalInt(args, 'timeoutMs', 500, 60_000) ?? 15_000,
+          });
+          return { ok: true, report };
+        }
+
+        if (action === 'solve_constraints') {
+          await assertSandboxIsolationReady('jedi_symbolic_and_pwn:solve_constraints');
+          const script = readRequiredString(args, 'script', 65_536);
+          const kind = readOptionalEnum(args, 'kind', ['z3', 'angr', 'custom'] as const) ?? 'z3';
+          const res = await runSolveConstraints({
+            script,
+            kind,
+            timeoutMs: readOptionalInt(args, 'timeoutMs', 500, 120_000) ?? 25_000,
+          });
+          return { ok: res.ok, result: res };
+        }
+
+        if (action === 'kernel_boot') {
+          if (!isPwnNativeExecutionEnabled()) {
+            throw new McpSecurityError(
+              'Exécution noyau QEMU-system désactivée par défaut. Définissez JEDI_PWN_NATIVE_EXEC=true dans un environnement isolé.',
+            );
+          }
+          const kernelPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+            label: 'noyau',
+            mustExist: true,
+            mustBeFile: true,
+          });
+          const rawImg = readOptionalString(args, 'imagePath', 4096);
+          const rawInitrd = readOptionalString(args, 'initrdPath', 4096);
+          const boot = await runQemuSystemLocal({
+            kernelPath,
+            imagePath: rawImg
+              ? assertSafeInputPath(rawImg, { label: 'image disque', mustExist: true, mustBeFile: true })
+              : undefined,
+            initrdPath: rawInitrd
+              ? assertSafeInputPath(rawInitrd, { label: 'initrd', mustExist: true, mustBeFile: true })
+              : undefined,
+            timeoutMs: readOptionalInt(args, 'timeoutMs', 1000, 120_000) ?? 20_000,
+          });
+          return { ok: boot.available, boot };
+        }
+
+        if (action === 'remote_replay') {
+          const remote = readRequiredString(args, 'remote', 512);
+          await assertRemoteEndpointAllowed(remote);
+          const res = await replayExploitRemote({
+            remote,
+            payload: readOptionalString(args, 'payload', 65_536),
+            payloadHex: readOptionalString(args, 'payloadHex', 131_072),
+            payloadBase64: readOptionalString(args, 'payloadBase64', 131_072),
+            expect: readOptionalString(args, 'expect', 256),
+            timeoutMs: readOptionalInt(args, 'timeoutMs', 500, 60_000) ?? 10_000,
+          });
+          const evidence = ledger.record({
+            tool: 'jedi_symbolic_and_pwn:remote_replay',
+            command: `remote_replay ${remote}`,
+            stdout: res.output ?? '',
+            stderr: res.error ?? '',
+            extraText: `connected=${String(res.connected)} matched=${String(res.matchedExpect)}`,
+            exitCode: res.connected ? 0 : 1,
+            networkIsolated: false,
+          });
+          return {
+            ok: res.connected,
+            evidenceId: evidence.id,
+            outputSha256: evidence.outputSha256,
+            result: res,
+          };
+        }
+
+        // action === 'pwntools'
+        const mode = readOptionalEnum(args, 'mode', ['local', 'gdb', 'remote'] as const) ?? 'local';
+        const script = readRequiredString(args, 'script', 65_536);
+        const rawBin = readOptionalString(args, 'binaryPath', 4096);
+        const binaryPath = rawBin
+          ? assertSafeInputPath(rawBin, { label: 'binaire', mustExist: true, mustBeFile: true })
+          : undefined;
+        let remoteHost: string | undefined;
+        let remotePort: number | undefined;
+        if (mode === 'remote') {
+          const remote = readRequiredString(args, 'remote', 512);
+          await assertRemoteEndpointAllowed(remote);
+          if (/^(tcp|ssh):\/\//i.test(remote)) {
+            const parsed = new URL(remote);
+            remoteHost = parsed.hostname;
+            remotePort = parsed.port ? Number(parsed.port) || undefined : undefined;
+          } else {
+            const ipv6Match = remote.match(/^\[([^\]]+)\](?::(\d+))?$/);
+            if (ipv6Match) {
+              remoteHost = ipv6Match[1];
+              remotePort = ipv6Match[2] ? Number(ipv6Match[2]) || undefined : undefined;
+            } else {
+              const idx = remote.lastIndexOf(':');
+              remoteHost = idx > 0 ? remote.slice(0, idx) : remote;
+              remotePort = idx > 0 ? Number(remote.slice(idx + 1)) || undefined : undefined;
+            }
+          }
+        }
+        const iso =
+          mode === 'local'
+            ? await assertSandboxIsolationReady('jedi_symbolic_and_pwn:pwntools')
+            : { unshareAvailable: false, isolated: false };
+        const res = await runPwntoolsScript({
+          script,
+          binaryPath,
+          mode,
+          remoteHost,
+          remotePort,
+          timeoutMs: readOptionalInt(args, 'timeoutMs', 500, 120_000) ?? 25_000,
+          isolateNetwork: mode === 'local' ? iso.unshareAvailable : false,
+        });
+        const evidence = ledger.record({
+          tool: 'jedi_symbolic_and_pwn:pwntools',
+          command: `pwntools mode=${mode} ${binaryPath ? path.basename(binaryPath) : ''}`.trim(),
+          stdout: res.stdout,
+          stderr: res.stderr,
+          exitCode: res.exitCode,
+          networkIsolated: res.networkIsolated,
+        });
+        return {
+          ok: res.ok,
+          evidenceId: evidence.id,
+          outputSha256: evidence.outputSha256,
+          result: res,
+        };
+      },
+    },
+
+    {
+      name: 'jedi_audit_and_verify',
+      description:
+        'Pipeline d’audit complet (hors-ligne par défaut), vérification de correctif (verify_patch), mutation testing (mutation_test) et sondes Web locales (web_probe). Enregistre un evidenceId.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['audit', 'verify_patch', 'mutation_test', 'web_probe'] },
+          filePath: { type: 'string' },
+          patchedFilePath: { type: 'string', description: 'Pour verify_patch.' },
+          testFilePath: { type: 'string', description: 'Pour verify_patch ou mutation_test.' },
+          targetFunction: { type: 'string' },
+          language: { type: 'string', enum: [...VALID_ALL_LANGUAGES] },
+          profile: { type: 'string', enum: ['targeted', 'pbt_fuzz', 'deep_coverage'] },
+          notes: { type: 'string' },
+          maxMutants: { type: 'integer', minimum: 1, maximum: 20 },
+          timeoutMs: { type: 'integer', minimum: 1000, maximum: 60000 },
+          async: { type: 'boolean' },
+        },
+        required: ['action', 'filePath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set([
+            'action',
+            'filePath',
+            'patchedFilePath',
+            'testFilePath',
+            'targetFunction',
+            'language',
+            'profile',
+            'notes',
+            'maxMutants',
+            'timeoutMs',
+            'async',
+          ]),
+          'jedi_audit_and_verify',
+        );
+        const action = readRequiredString(args, 'action', 32) as
+          | 'audit'
+          | 'verify_patch'
+          | 'mutation_test'
+          | 'web_probe';
+        const filePath = assertSafeInputPath(readRequiredString(args, 'filePath', 4096), {
+          label: 'fichier cible',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const rawLang = readOptionalEnum(args, 'language', VALID_ALL_LANGUAGES);
+        const runAsync = readOptionalBoolean(args, 'async') ?? false;
+
+        const exec = async () => {
+          if (action === 'web_probe') {
+            const sourceCode = await fs.readFile(filePath, 'utf8');
+            const language = normalizeSourceLang(rawLang === 'binary' ? undefined : rawLang, filePath, sourceCode);
+            const report = await probeWebRoutesInSandbox({
+              language,
+              sourceCode,
+              fileName: path.basename(filePath),
+              timeoutMs: readOptionalInt(args, 'timeoutMs', 1000, 30_000) ?? 10_000,
+            });
+            const evidence = ledger.record({
+              tool: 'jedi_audit_and_verify:web_probe',
+              command: `web-probe ${path.basename(filePath)}`,
+              stdout: JSON.stringify(report ?? {}),
+              exitCode: report ? 0 : 1,
+              networkIsolated: true,
+            });
+            return {
+              ok: Boolean(report),
+              evidenceId: evidence.id,
+              outputSha256: evidence.outputSha256,
+              report: report ?? { note: 'Aucune route web détectée ou langage non bootable.' },
+            };
+          }
+
+          if (action === 'verify_patch') {
+            const patchedPath = assertSafeInputPath(readRequiredString(args, 'patchedFilePath', 4096), {
+              label: 'fichier corrigé',
+              mustExist: true,
+              mustBeFile: true,
+            });
+            const testPath = assertSafeInputPath(readRequiredString(args, 'testFilePath', 4096), {
+              label: 'fichier de tests',
+              mustExist: true,
+              mustBeFile: true,
+            });
+            const [orig, patched, tests] = await Promise.all([
+              fs.readFile(filePath, 'utf8'),
+              fs.readFile(patchedPath, 'utf8'),
+              fs.readFile(testPath, 'utf8'),
+            ]);
+            const language = normalizeSourceLang(rawLang === 'binary' ? undefined : rawLang, filePath, orig);
+            const verification = await verifyPatchInSandbox({
+              bugId: 'MCP-APR',
+              language,
+              originalSourceCode: orig,
+              patchedSourceCode: patched,
+              targetFunction: readOptionalString(args, 'targetFunction', 200),
+              testCode: tests,
+              scenarios: [],
+            });
+            const evidence = ledger.record({
+              tool: 'jedi_audit_and_verify:verify_patch',
+              command: `verify-patch ${path.basename(filePath)} ${path.basename(patchedPath)}`,
+              stdout: JSON.stringify(verification),
+              exitCode: verification.verified ? 0 : 2,
+              networkIsolated: true,
+            });
+            return {
+              ok: verification.verified,
+              evidenceId: evidence.id,
+              outputSha256: evidence.outputSha256,
+              verification,
+            };
+          }
+
+          if (action === 'mutation_test') {
+            const testPath = assertSafeInputPath(readRequiredString(args, 'testFilePath', 4096), {
+              label: 'fichier de tests',
+              mustExist: true,
+              mustBeFile: true,
+            });
+            const [sourceCode, testCode] = await Promise.all([
+              fs.readFile(filePath, 'utf8'),
+              fs.readFile(testPath, 'utf8'),
+            ]);
+            const language = normalizeSourceLang(rawLang === 'binary' ? undefined : rawLang, filePath, sourceCode);
+            const report = await runMutationTestingInSandbox({
+              language,
+              sourceCode,
+              testCode,
+              targetFunction: readOptionalString(args, 'targetFunction', 200) ?? '',
+              scenarios: [],
+              maxMutants: readOptionalInt(args, 'maxMutants', 1, 20) ?? 8,
+            });
+            const evidence = ledger.record({
+              tool: 'jedi_audit_and_verify:mutation_test',
+              command: `mutate ${path.basename(filePath)}`,
+              stdout: JSON.stringify(report),
+              exitCode: report.mutationScorePct >= 85 ? 0 : 2,
+              networkIsolated: true,
+            });
+            return {
+              ok: true,
+              evidenceId: evidence.id,
+              outputSha256: evidence.outputSha256,
+              report,
+            };
+          }
+
+          // action === 'audit' (offlineOnly=true by default to prevent accidental source egress)
+          const targetFunction = readRequiredString(args, 'targetFunction', 200);
+          const isBinary = rawLang === 'binary';
+          const sourceCode = isBinary ? '' : await fs.readFile(filePath, 'utf8');
+          const language: SupportedLanguage = isBinary
+            ? 'binary'
+            : normalizeSourceLang(rawLang, filePath, sourceCode);
+          const profile: AuditProfile =
+            readOptionalEnum(args, 'profile', ['targeted', 'pbt_fuzz', 'deep_coverage'] as const) ?? 'pbt_fuzz';
+
+          const run = await runFullAuditPipeline({
+            projectName: path.basename(filePath),
+            language,
+            profile,
+            providerId: 'google',
+            modelId: 'gemini-4-hydrogen',
+            sourceCode,
+            binaryPath: isBinary ? filePath : undefined,
+            binaryFileName: isBinary ? path.basename(filePath) : undefined,
+            architectureRaw: '',
+            targetFunction,
+            suspicionNotes: readOptionalString(args, 'notes', 2000) ?? '',
+            offlineOnly: true,
+            sandboxOptions: {
+              blockNetwork: true,
+              enableLoopbackMock: true,
+              enableSanitizers: true,
+            },
+          });
+          const evidence = ledger.record({
+            tool: 'jedi_audit_and_verify:audit',
+            command: `audit ${path.basename(filePath)}::${targetFunction}`,
+            stdout: run.rawRunnerOutput || '',
+            extraText: JSON.stringify({
+              runId: run.id,
+              bugCount: run.bugReports.length,
+              counterExamples: run.fuzzReport?.counterExamples ?? [],
+            }),
+            exitCode: run.bugReports.length > 0 ? 2 : 0,
+            networkIsolated: Boolean(run.isolation?.networkIsolated),
+          });
+          return {
+            ok: true,
+            evidenceId: evidence.id,
+            outputSha256: evidence.outputSha256,
+            audit: summarizeRunForContext(run),
+          };
+        };
+
+        if (runAsync) {
+          const job = jobs.start({
+            tool: `jedi_audit_and_verify:${action}`,
+            label: path.basename(filePath),
+            timeoutMs: 240_000,
+            runner: async () => exec(),
+          });
+          return { ok: true, async: true, job };
+        }
+        return exec();
+      },
+    },
+
+    {
+      name: 'jedi_knowledge',
+      description:
+        'Interroge la base de connaissances locale RE (SQLite FTS5), importe un fichier Markdown sûr, liste les campagnes récentes ou exporte les trajectoires vérifiées.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['search', 'import_md', 'list_runs', 'export_trajectories', 'list_evidence', 'playbooks'],
+          },
+          query: { type: 'string' },
+          category: { type: 'string' },
+          limit: { type: 'integer', minimum: 1, maximum: 30 },
+          filePath: { type: 'string' },
+          tags: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['action', 'query', 'category', 'limit', 'filePath', 'tags']),
+          'jedi_knowledge',
+        );
+        const action = readRequiredString(args, 'action', 32) as
+          | 'search'
+          | 'import_md'
+          | 'list_runs'
+          | 'export_trajectories'
+          | 'list_evidence'
+          | 'playbooks';
+        const limit = readOptionalInt(args, 'limit', 1, 30) ?? 5;
+
+        if (action === 'playbooks') {
+          const query = readOptionalString(args, 'query', 300);
+          const selected = query ? selectRePlaybooks(query, limit) : RE_PLAYBOOKS;
+          return {
+            ok: true,
+            totalPlaybooks: RE_PLAYBOOKS.length,
+            playbooks: selected.map((p) => ({
+              id: p.id,
+              title: p.title,
+              tools: p.tools,
+              steps: p.steps,
+              proofCriteria: p.proofCriteria,
+              stopRule: p.stopRule,
+              skillFile: `.opencode/skills/jedi-re/playbooks/${p.id}.md`,
+            })),
+          };
+        }
+        if (action === 'list_evidence') {
+          return { ok: true, evidence: ledger.listSummaries(limit) };
+        }
+        if (action === 'list_runs') {
+          const runs = getJediStore().listAuditRuns(limit);
+          return {
+            ok: true,
+            runs: runs.map((r) => ({
+              id: r.id,
+              createdAt: r.createdAt,
+              projectName: r.projectName,
+              targetFunction: r.targetFunction,
+              language: r.language,
+              bugCount: r.bugReports.length,
+              coveragePct: r.coverage?.linePct ?? null,
+            })),
+          };
+        }
+        if (action === 'export_trajectories') {
+          const exported = exportVerifiedTrajectoriesJsonl({
+            store: getJediStore(),
+            limit,
+            onlyVerifiedPoc: true,
+          });
+          return { ok: true, count: exported.count, jsonlPreview: exported.jsonl.slice(0, 8000) };
+        }
+
+        const kb = getReKnowledgeBase();
+        if (action === 'import_md') {
+          const filePath = assertSafeInputPath(readRequiredString(args, 'filePath', 4096), {
+            label: 'fichier Markdown',
+            mustExist: true,
+            mustBeFile: true,
+          });
+          const imported = kb.importMarkdownFile(filePath, {
+            category: readOptionalString(args, 'category', 64) ?? 'writeup',
+            tags: readOptionalStringArray(args, 'tags', 16, 40),
+          });
+          return { ok: true, imported, totalEntries: kb.count() };
+        }
+
+        const query = readRequiredString(args, 'query', 300);
+        const hits = kb.search({
+          query,
+          category: readOptionalString(args, 'category', 64),
+          limit,
+        });
+        return { ok: true, totalEntries: kb.count(), hits };
+      },
+    },
+
+    {
+      name: 'jedi_save_report',
+      description:
+        'Enregistre un rapport Verdict vérifié dans SQLite et génère les exports Markdown, SARIF 2.1.0 et JUnit XML. Chaque bug EXIGE un evidenceId issu d’une vraie exécution de cette session et un pocExcerpt exact présent dans sa sortie réelle.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectName: { type: 'string' },
+          targetFunction: { type: 'string' },
+          language: { type: 'string', enum: [...VALID_ALL_LANGUAGES] },
+          executiveSummary: { type: 'string' },
+          bugs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                severity: { type: 'string', enum: [...VALID_SEVERITIES] },
+                category: { type: 'string' },
+                rootCause: { type: 'string' },
+                failingInput: { type: 'string' },
+                observedBehavior: { type: 'string' },
+                expectedBehavior: { type: 'string' },
+                recommendedPatch: { type: 'string' },
+                evidenceId: { type: 'string' },
+                pocExcerpt: { type: 'string' },
+              },
+              required: [
+                'title',
+                'severity',
+                'rootCause',
+                'failingInput',
+                'observedBehavior',
+                'expectedBehavior',
+                'evidenceId',
+                'pocExcerpt',
+              ],
+              additionalProperties: false,
+            },
+          },
+          exportDir: { type: 'string', description: 'Dossier optionnel pour écrire rapport.md, rapport.sarif.json et rapport.junit.xml.' },
+        },
+        required: ['projectName', 'targetFunction', 'executiveSummary', 'bugs'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set(['projectName', 'targetFunction', 'language', 'executiveSummary', 'bugs', 'exportDir']),
+          'jedi_save_report',
+        );
+        const projectName = readRequiredString(args, 'projectName', 160);
+        const targetFunction = readRequiredString(args, 'targetFunction', 160);
+        const language = (readOptionalEnum(args, 'language', VALID_ALL_LANGUAGES) ?? 'binary') as SupportedLanguage;
+        const executiveSummary = readRequiredString(args, 'executiveSummary', 2000);
+        const rawBugs = args.bugs;
+        if (!Array.isArray(rawBugs) || rawBugs.length === 0) {
+          throw new McpInputError('Le tableau "bugs" doit contenir au moins un élément.');
+        }
+        if (rawBugs.length > 50) {
+          throw new McpInputError('Maximum 50 bugs par rapport.');
+        }
+
+        const verifiedBugs: BugReportItem[] = [];
+        const verifiedEvidenceRecords: Array<{ networkIsolated: boolean }> = [];
+        const rejected: Array<{ index: number; title: string; reason: string }> = [];
+
+        for (let i = 0; i < rawBugs.length; i++) {
+          const item = rawBugs[i];
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+            rejected.push({ index: i, title: `BUG-${i + 1}`, reason: 'Entrée de bug invalide (objet attendu).' });
+            continue;
+          }
+          const b = item as Record<string, unknown>;
+          assertNoUnknownKeys(
+            b,
+            new Set([
+              'title',
+              'severity',
+              'category',
+              'rootCause',
+              'failingInput',
+              'observedBehavior',
+              'expectedBehavior',
+              'recommendedPatch',
+              'evidenceId',
+              'pocExcerpt',
+            ]),
+            `jedi_save_report.bugs[${i}]`,
+          );
+          const title = readRequiredString(b, 'title', 240);
+          const severity = readRequiredString(b, 'severity', 32) as BugSeverity;
+          if (!(VALID_SEVERITIES as readonly string[]).includes(severity)) {
+            rejected.push({ index: i, title, reason: `Sévérité invalide : "${severity}".` });
+            continue;
+          }
+          const evidenceId = readRequiredString(b, 'evidenceId', 64);
+          const pocExcerpt = readRequiredString(b, 'pocExcerpt', 2000);
+
+          const check = ledger.verifyExcerpt(evidenceId, pocExcerpt);
+          if (!check.verified || !check.record) {
+            rejected.push({ index: i, title, reason: check.reason || 'Preuve non vérifiée.' });
+            continue;
+          }
+
+          verifiedEvidenceRecords.push({ networkIsolated: check.record.networkIsolated });
+          verifiedBugs.push({
+            id: `BUG-${String(verifiedBugs.length + 1).padStart(2, '0')}`,
+            testId: check.record.id,
+            title,
+            severity,
+            category: readOptionalString(b, 'category', 120) ?? 'Anomalie vérifiée par exécution',
+            affectedFunction: targetFunction,
+            dependencyImpact: [],
+            rootCause: readRequiredString(b, 'rootCause', 2000),
+            reproductionSteps: [
+              `Outil : ${check.record.tool}`,
+              `Commande enregistrée : ${check.record.command}`,
+              `Empreinte SHA-256 sortie : ${check.record.outputSha256}`,
+              `Extrait vérifié : ${pocExcerpt.slice(0, 300)}`,
+            ],
+            failingInput: readRequiredString(b, 'failingInput', 1000),
+            observedBehavior: readRequiredString(b, 'observedBehavior', 1500),
+            expectedBehavior: readRequiredString(b, 'expectedBehavior', 1500),
+            recommendedPatch: readOptionalString(b, 'recommendedPatch', 4000) ?? '// Correctif à valider avec jedi_audit_and_verify(verify_patch)',
+            confidenceNote: `Preuve cryptographiquement liée à ${check.record.id} (sha256=${check.record.outputSha256.slice(0, 12)}, isolated=${String(check.record.networkIsolated)}).`,
+          });
+        }
+
+        if (verifiedBugs.length === 0) {
+          return {
+            ok: false,
+            saved: false,
+            error: 'Aucun bug enregistré : aucune preuve n’a été validée dans le registre de session.',
+            rejected,
+          };
+        }
+
+        const allIsolated = verifiedEvidenceRecords.every((r) => r.networkIsolated);
+        const now = new Date().toISOString();
+        const runId = crypto.randomUUID();
+        const run: AuditRunResult = {
+          id: runId,
+          projectName,
+          createdAt: now,
+          language,
+          profile: 'targeted',
+          providerId: 'opencode-mcp',
+          modelId: 'external-agent',
+          targetFunction,
+          suspicionNotes: 'Rapport enregistré via OpenCode + MCP Jedi avec preuves vérifiées.',
+          sourceCode: '',
+          architectureRaw: '',
+          parsedArchitecture: { rawInput: '', nodes: [], edges: [] },
+          sandboxToolsInstalled: ['opencode-mcp-server'],
+          provisionSteps: [],
+          isolation: {
+            sandboxId: `mcp-${runId.slice(0, 8)}`,
+            readOnlySource: allIsolated,
+            envSanitized: true,
+            networkIsolated: allIsolated,
+            networkIsolationMode: allIsolated ? 'unshare_netns' : 'none',
+            namespaces: [],
+            rlimitsApplied: [],
+            sanitizersActive: [],
+            memoryLimitMb: 512,
+            timeoutMs: 30_000,
+            runnerBinary: 'jedi-mcp',
+          },
+          generatedTestCode: '',
+          scenarios: [],
+          testResults: [],
+          bugReports: verifiedBugs,
+          limitations: allIsolated
+            ? []
+            : [
+                {
+                  id: 'LIM-MCP-MIXED-ISO',
+                  scope: 'sandbox',
+                  severity: 'degrade',
+                  title: 'Au moins une preuve a été collectée sans isolation réseau unshare',
+                  whatWasDone: 'Exécution enregistrée dans le registre cryptographique de session.',
+                  whatCouldNotBeDone: 'Isolation complète unshare sur l’ensemble des preuves du rapport.',
+                  reason: 'Preuve issue d’un rejeu distant autorisé ou d’une dérogation explicite.',
+                },
+              ],
+          executiveSummary,
+          rawRunnerOutput: verifiedBugs.map((b) => b.reproductionSteps.join('\n')).join('\n---\n'),
+          exitCode: verifiedBugs.length > 0 ? 2 : 0,
+          totalDurationMs: 0,
+        };
+
+        getJediStore().saveAuditRun(run);
+
+        const md = formatBugReportMarkdown(run);
+        const sarif = formatSarifReport(run);
+        const junit = formatJUnitXmlReport(run);
+        const writtenFiles: string[] = [];
+
+        const rawExportDir = readOptionalString(args, 'exportDir', 4096);
+        if (rawExportDir) {
+          const safeDir = assertSafeInputPath(rawExportDir, { label: 'dossier d’export' });
+          await fs.mkdir(safeDir, { recursive: true });
+          const base = `${projectName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 48)}-${run.id.slice(0, 8)}`;
+          const mdPath = path.join(safeDir, `${base}.md`);
+          const sarifPath = path.join(safeDir, `${base}.sarif.json`);
+          const junitPath = path.join(safeDir, `${base}.junit.xml`);
+          await Promise.all([
+            fs.writeFile(mdPath, md, 'utf8'),
+            fs.writeFile(sarifPath, sarif, 'utf8'),
+            fs.writeFile(junitPath, junit, 'utf8'),
+          ]);
+          writtenFiles.push(mdPath, sarifPath, junitPath);
+        }
+
+        return {
+          ok: true,
+          saved: true,
+          runId: run.id,
+          verifiedBugCount: verifiedBugs.length,
+          rejected,
+          writtenFiles,
+          markdownPreview: md.slice(0, 2000),
+        };
+      },
+    },
+
+    {
+      name: 'jedi_job',
+      description: 'Gère les tâches de fond lancées avec async=true (list, status, cancel).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'status', 'cancel'] },
+          jobId: { type: 'string', description: 'Identifiant requis pour status et cancel.' },
+          limit: { type: 'integer', minimum: 1, maximum: 50 },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(['action', 'jobId', 'limit']), 'jedi_job');
+        const action = readRequiredString(args, 'action', 16) as 'list' | 'status' | 'cancel';
+        if (action === 'list') {
+          return { ok: true, jobs: jobs.list(readOptionalInt(args, 'limit', 1, 50) ?? 20) };
+        }
+        const jobId = readRequiredString(args, 'jobId', 64);
+        if (action === 'cancel') {
+          const res = jobs.cancel(jobId);
+          return { ok: Boolean(res.job), ...res };
+        }
+        const job = jobs.get(jobId);
+        if (!job) {
+          throw new McpInputError(`Tâche introuvable : ${jobId}`);
+        }
+        return { ok: true, job };
+      },
+    },
+
+    {
+      name: 'jedi_worker',
+      description:
+        'Délègue les analyses lourdes aux conteneurs Docker isolés (Ghidra, QEMU, Wine, APK, Playwright, AFL++, pwn), suit ou annule les tâches (local SQLite ou serveur distant JEDI_CONTROL_URL).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['list', 'recommendations', 'dispatch', 'status', 'wait', 'cancel'] },
+          auditId: { type: 'string', description: 'Identifiant d’une campagne enregistrée (pour recommendations/dispatch).' },
+          binaryPath: { type: 'string', description: 'Chemin d’un binaire local autorisé à envoyer au worker Docker (dispatch direct).' },
+          kind: { type: 'string', enum: [...VALID_WORKER_KINDS], description: 'Type de tâche unique pour un dispatch direct.' },
+          kinds: { type: 'array', items: { type: 'string', enum: [...VALID_WORKER_KINDS] }, description: 'Types de tâches à envoyer pour un audit existant.' },
+          targetFunction: { type: 'string' },
+          arch: { type: 'string' },
+          stagingUrl: { type: 'string' },
+          jobId: { type: 'string', description: 'Identifiant de la tâche worker (pour status/wait/cancel).' },
+          timeoutMs: { type: 'integer', minimum: 1000, maximum: 60000 },
+          limit: { type: 'integer', minimum: 1, maximum: 50 },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(
+          args,
+          new Set([
+            'action',
+            'auditId',
+            'binaryPath',
+            'kind',
+            'kinds',
+            'targetFunction',
+            'arch',
+            'stagingUrl',
+            'jobId',
+            'timeoutMs',
+            'limit',
+          ]),
+          'jedi_worker',
+        );
+        const action = readRequiredString(args, 'action', 24) as
+          | 'list'
+          | 'recommendations'
+          | 'dispatch'
+          | 'status'
+          | 'wait'
+          | 'cancel';
+
+        const remoteControlBase = (process.env.JEDI_CONTROL_URL ?? '').trim().replace(/\/+$/, '');
+        const remoteFetchJson = async (
+          routePath: string,
+          init?: { method?: string; body?: unknown },
+        ): Promise<Record<string, unknown>> => {
+          const targetUrl = `${remoteControlBase}${routePath}`;
+          await assertRemoteEndpointAllowed(targetUrl);
+          const apiToken = (process.env.JEDI_API_TOKEN ?? '').trim();
+          const headers: Record<string, string> = { Accept: 'application/json' };
+          if (apiToken) headers.Authorization = `Bearer ${apiToken}`;
+          if (init?.body !== undefined) headers['Content-Type'] = 'application/json';
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 15_000);
+          try {
+            const resp = await fetch(targetUrl, {
+              method: init?.method ?? 'GET',
+              headers,
+              body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+              signal: controller.signal,
+            });
+            const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+            if (!resp.ok) {
+              throw new Error(
+                typeof data.error === 'string'
+                  ? data.error
+                  : `Erreur du serveur distant Jedi (${resp.status}).`,
+              );
+            }
+            return data;
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+
+        // Remote control-plane mode when JEDI_CONTROL_URL is explicitly configured.
+        if (remoteControlBase) {
+          if (action === 'list') {
+            const auditId = readOptionalString(args, 'auditId', 128);
+            const qs = auditId ? `?auditId=${encodeURIComponent(auditId)}` : '';
+            const data = await remoteFetchJson(`/api/workers${qs}`);
+            return { ok: true, mode: 'remote', ...data };
+          }
+          if (action === 'recommendations') {
+            const auditId = readRequiredString(args, 'auditId', 128);
+            const data = await remoteFetchJson(
+              `/api/audits/${encodeURIComponent(auditId)}/worker-recommendations`,
+            );
+            return { ok: true, mode: 'remote', auditId, ...data };
+          }
+          if (action === 'cancel') {
+            const jobId = readRequiredString(args, 'jobId', 128);
+            const data = await remoteFetchJson(`/api/worker-jobs/${encodeURIComponent(jobId)}/cancel`, {
+              method: 'POST',
+            });
+            return { ok: true, mode: 'remote', ...data };
+          }
+          if (action === 'status' || action === 'wait') {
+            const jobId = readRequiredString(args, 'jobId', 128);
+            const fetchRemoteJob = async () => {
+              const data = await remoteFetchJson(`/api/worker-jobs/${encodeURIComponent(jobId)}`);
+              return data.job as {
+                id: string;
+                kind: WorkerJobKind;
+                status: string;
+                payloadSummary?: string;
+                result?: { exitCode?: number | null };
+              };
+            };
+            let job = await fetchRemoteJob();
+            if (action === 'wait' && (job.status === 'queued' || job.status === 'running')) {
+              const timeoutMs = readOptionalInt(args, 'timeoutMs', 1000, 60_000) ?? 15_000;
+              const deadline = Date.now() + timeoutMs;
+              while (Date.now() < deadline && (job.status === 'queued' || job.status === 'running')) {
+                await new Promise((r) => setTimeout(r, 500));
+                job = await fetchRemoteJob();
+              }
+            }
+            let evidenceId: string | undefined;
+            if (job.status === 'completed' && job.result) {
+              const rec = ledger.record({
+                tool: `jedi_worker:${job.kind}`,
+                command: job.payloadSummary || job.kind,
+                stdout: JSON.stringify(job.result).slice(0, 32_000),
+                exitCode: job.result.exitCode ?? 0,
+                networkIsolated: NATIVE_PWN_JOB_KINDS.has(job.kind),
+              });
+              evidenceId = rec.id;
+            }
+            return { ok: true, mode: 'remote', job, evidenceId };
+          }
+
+          // Remote dispatch
+          const auditId = readOptionalString(args, 'auditId', 128);
+          const rawStagingUrl = readOptionalString(args, 'stagingUrl', 2048);
+          if (rawStagingUrl) {
+            await assertRemoteEndpointAllowed(rawStagingUrl);
+          }
+          if (auditId) {
+            const rawKinds = readOptionalStringArray(args, 'kinds', 13, 40) ?? [];
+            const singleKind = readOptionalEnum(args, 'kind', VALID_WORKER_KINDS);
+            const kinds = (rawKinds.length > 0 ? rawKinds : singleKind ? [singleKind] : []).filter(
+              (k): k is WorkerJobKind => (VALID_WORKER_KINDS as readonly string[]).includes(k),
+            );
+            if (kinds.length === 0) {
+              throw new McpInputError('Indiquez au moins un type de tâche via "kind" ou "kinds".');
+            }
+            for (const k of kinds) assertPwnNativeExecutionAllowed(k);
+            const data = await remoteFetchJson(
+              `/api/audits/${encodeURIComponent(auditId)}/worker-dispatch`,
+              { method: 'POST', body: { kinds, stagingUrl: rawStagingUrl } },
+            );
+            return { ok: true, mode: 'remote', auditId, ...data };
+          }
+
+          const kind = readOptionalEnum(args, 'kind', VALID_WORKER_KINDS);
+          if (!kind) {
+            throw new McpInputError('Indiquez "auditId" ou un "kind" pour un envoi direct au worker.');
+          }
+          assertPwnNativeExecutionAllowed(kind);
+          let fileName: string | undefined;
+          let binaryBase64: string | undefined;
+          const rawBinaryPath = readOptionalString(args, 'binaryPath', 4096);
+          if (rawBinaryPath) {
+            const safePath = assertSafeInputPath(rawBinaryPath, {
+              label: 'binaire pour worker distant',
+              mustExist: true,
+              mustBeFile: true,
+            });
+            const stat = await fs.stat(safePath);
+            if (stat.size > 10 * 1024 * 1024) {
+              throw new McpInputError(
+                'Binaire supérieur à 10 Mo en envoi distant JSON : utilisez un auditId déjà téléversé en streaming.',
+              );
+            }
+            const buf = await fs.readFile(safePath);
+            fileName = path.basename(safePath);
+            binaryBase64 = buf.toString('base64');
+          }
+          const data = await remoteFetchJson('/api/worker-jobs/direct', {
+            method: 'POST',
+            body: {
+              kind,
+              targetFunction: readOptionalString(args, 'targetFunction', 160) ?? 'main',
+              arch: readOptionalString(args, 'arch', 64),
+              stagingUrl: rawStagingUrl,
+              fileName,
+              binaryBase64,
+            },
+          });
+          return { ok: true, mode: 'remote', ...data };
+        }
+
+        // Local SQLite mode (default when JEDI_CONTROL_URL is unset)
+        const store = getJediStore();
+
+        if (action === 'list') {
+          const limit = readOptionalInt(args, 'limit', 1, 50) ?? 20;
+          const auditId = readOptionalString(args, 'auditId', 128);
+          const workers = store.listWorkerNodes();
+          return {
+            ok: true,
+            mode: 'local',
+            authStatus: getWorkerAuthStatus(store),
+            onlineCount: workers.filter((w) => w.status === 'online').length,
+            workers,
+            jobs: store.listWorkerJobs(auditId, limit),
+          };
+        }
+
+        if (action === 'recommendations') {
+          const auditId = readRequiredString(args, 'auditId', 128);
+          const audit = store.getAuditRun(auditId);
+          if (!audit) {
+            throw new McpInputError(`Campagne introuvable : ${auditId}`);
+          }
+          const stagingUrl = readOptionalString(args, 'stagingUrl', 2048);
+          return {
+            ok: true,
+            mode: 'local',
+            auditId,
+            recommendations: recommendWorkerJobsForAudit(audit, stagingUrl),
+          };
+        }
+
+        if (action === 'cancel') {
+          const jobId = readRequiredString(args, 'jobId', 128);
+          const cancelled = store.cancelWorkerJob(jobId);
+          if (!cancelled) {
+            throw new McpInputError(`Tâche worker introuvable : ${jobId}`);
+          }
+          return { ok: true, mode: 'local', job: cancelled };
+        }
+
+        if (action === 'status' || action === 'wait') {
+          const jobId = readRequiredString(args, 'jobId', 128);
+          const fetchJob = () => store.getWorkerJobWithPayload(jobId)?.job ?? null;
+          let job = fetchJob();
+          if (!job) {
+            throw new McpInputError(`Tâche worker introuvable : ${jobId}`);
+          }
+          if (action === 'wait' && (job.status === 'queued' || job.status === 'running')) {
+            const timeoutMs = readOptionalInt(args, 'timeoutMs', 1000, 60_000) ?? 15_000;
+            const deadline = Date.now() + timeoutMs;
+            while (Date.now() < deadline && (job.status === 'queued' || job.status === 'running')) {
+              await new Promise((r) => setTimeout(r, 500));
+              const refreshed = fetchJob();
+              if (!refreshed) break;
+              job = refreshed;
+            }
+          }
+          let evidenceId: string | undefined;
+          if (job.status === 'completed' && job.result) {
+            const rec = ledger.record({
+              tool: `jedi_worker:${job.kind}`,
+              command: job.payloadSummary || job.kind,
+              stdout: JSON.stringify(job.result).slice(0, 32_000),
+              exitCode: job.result.exitCode ?? 0,
+              networkIsolated: NATIVE_PWN_JOB_KINDS.has(job.kind),
+            });
+            evidenceId = rec.id;
+          }
+          return { ok: true, mode: 'local', job, evidenceId };
+        }
+
+        // action === 'dispatch' (local)
+        const auditId = readOptionalString(args, 'auditId', 128);
+        const rawStagingUrl = readOptionalString(args, 'stagingUrl', 2048);
+        if (rawStagingUrl) {
+          await assertRemoteEndpointAllowed(rawStagingUrl);
+        }
+
+        if (auditId) {
+          const audit = store.getAuditRun(auditId);
+          if (!audit) {
+            throw new McpInputError(`Campagne introuvable : ${auditId}`);
+          }
+          const rawKinds = readOptionalStringArray(args, 'kinds', 13, 40) ?? [];
+          const singleKind = readOptionalEnum(args, 'kind', VALID_WORKER_KINDS);
+          const kinds = (rawKinds.length > 0 ? rawKinds : singleKind ? [singleKind] : []).filter(
+            (k): k is WorkerJobKind => (VALID_WORKER_KINDS as readonly string[]).includes(k),
+          );
+          if (kinds.length === 0) {
+            throw new McpInputError('Indiquez au moins un type de tâche via "kind" ou "kinds".');
+          }
+          for (const k of kinds) {
+            assertPwnNativeExecutionAllowed(k);
+          }
+          const dispatched = dispatchWorkerJobsForAudit({
+            store,
+            audit,
+            kinds,
+            stagingUrl: rawStagingUrl,
+          });
+          return {
+            ok: true,
+            mode: 'local',
+            auditId,
+            onlineWorkers: store.listWorkerNodes().filter((w) => w.status === 'online').length,
+            createdJobs: dispatched.createdJobs,
+          };
+        }
+
+        const kind = readOptionalEnum(args, 'kind', VALID_WORKER_KINDS);
+        if (!kind) {
+          throw new McpInputError('Indiquez "auditId" ou un "kind" pour un envoi direct au worker.');
+        }
+        assertPwnNativeExecutionAllowed(kind);
+
+        let artifactId: string | null = null;
+        let fileName: string | null = null;
+        const rawBinaryPath = readOptionalString(args, 'binaryPath', 4096);
+        if (rawBinaryPath) {
+          const safePath = assertSafeInputPath(rawBinaryPath, {
+            label: 'binaire pour worker',
+            mustExist: true,
+            mustBeFile: true,
+          });
+          const stat = await fs.stat(safePath);
+          if (stat.size > MAX_WORKER_ARTIFACT_BYTES) {
+            throw new McpInputError(
+              `Fichier trop volumineux (${stat.size} octets, max ${MAX_WORKER_ARTIFACT_BYTES}).`,
+            );
+          }
+          const buf = await fs.readFile(safePath);
+          const saved = store.saveBinaryArtifactFromBuffer(buf, path.basename(safePath));
+          artifactId = saved.id;
+          fileName = saved.fileName;
+        } else if (kind !== 'playwright_crawl') {
+          throw new McpInputError('Indiquez "binaryPath" (ou "auditId") pour ce type de tâche worker.');
+        }
+
+        const targetFunction = readOptionalString(args, 'targetFunction', 160) ?? 'main';
+        const arch = (readOptionalString(args, 'arch', 64) ?? '').toLowerCase();
+        let requiredCapabilities: WorkerCapabilityId[] = ['ghidra'];
+        const executionPayload: Record<string, unknown> = {
+          projectName: fileName || 'opencode-direct',
+          targetFunction,
+          language: kind === 'playwright_crawl' ? 'typescript' : 'binary',
+          artifactId,
+          fileName,
+        };
+        if (kind === 'qemu_exec') requiredCapabilities = [pickQemuCapability(arch)];
+        else if (kind === 'wine_pe') requiredCapabilities = ['wine'];
+        else if (kind === 'android_apk') requiredCapabilities = ['android_jvm'];
+        else if (kind === 'kernel_analysis') requiredCapabilities = ['qemu_system'];
+        else if (kind === 'afl_fuzz') requiredCapabilities = ['aflpp'];
+        else if (kind === 'pwn_analysis' || kind === 'heap_analysis' || kind === 'differential_test') {
+          requiredCapabilities = ['pwn_tools'];
+        }
+        const validatedStagingUrl = kind === 'playwright_crawl' ? validateStagingUrl(rawStagingUrl) : undefined;
+        if (kind === 'playwright_crawl') {
+          if (!validatedStagingUrl) {
+            throw new McpInputError('Une URL http(s):// valide (stagingUrl) est requise pour playwright_crawl.');
+          }
+          requiredCapabilities = ['playwright'];
+          executionPayload.stagingUrl = validatedStagingUrl;
+        }
+
+        const job = store.createWorkerJob({
+          auditId: `opencode-${crypto.randomUUID().slice(0, 8)}`,
+          projectName: fileName || 'opencode-direct',
+          targetFunction,
+          language: kind === 'playwright_crawl' ? 'typescript' : 'binary',
+          kind,
+          requiredCapabilities,
+          payloadSummary: `${kind} · ${fileName || rawStagingUrl || targetFunction}`,
+          stagingUrl: validatedStagingUrl,
+          executionPayload,
+        });
+        const onlineWorkers = store.listWorkerNodes().filter((w) => w.status === 'online').length;
+        return {
+          ok: true,
+          mode: 'local',
+          job,
+          onlineWorkers,
+          ...(onlineWorkers === 0
+            ? { warning: 'Aucun worker Docker en ligne : lancez npm run docker:up pour exécuter cette tâche.' }
+            : {}),
+        };
+      },
+    },
+  ];
+}
