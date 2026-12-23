@@ -39,6 +39,8 @@ OpenCode charge `opencode.json` (via `mcp/launch.mjs` pour un démarrage instant
 
 L’agent `jedi` peut aussi s’appuyer sur les **sous-agents OpenCode** (`explore`, `general`, etc.) pour l’exploration et les recherches ciblées : les sous-agents ne doivent jamais exécuter de cible hors du sandbox Jedi, et chaque faille rapportée par `jedi_save_report` exige toujours un `evidenceId` et un `pocExcerpt` issus d’une exécution réelle de la session via les outils `jedi_*`.
 
+Il peut également **créer ses propres sous-agents** en écrivant un fichier Markdown V2 dans `.opencode/agents/<nom>.md` (ou `~/.config/opencode/agents/<nom>.md`), avec `description`, `mode: subagent` et des permissions restrictives (`shell`/`edit`/`browser`/`subagent` refusés par défaut), puis les lancer via l’outil `subagent` — OpenCode recharge la configuration à chaud.
+
 ## Commandes prêtes à l’emploi dans OpenCode
 
 - `/triage <binaire>` — Analyse rapide (protections, risques, outils disponibles)
