@@ -25,6 +25,8 @@ services:
       JEDI_WORKER_NAME: ${JEDI_WORKER_NAME:-jedi-heavy-worker-docker}
       FIRECRAWL_API_URL: http://firecrawl:3002
       GHIDRA_HOME: /opt/ghidra
+      JEDI_ALLOW_WORKER_TOOL_INSTALL: "${JEDI_ALLOW_WORKER_TOOL_INSTALL:-1}"
+      JEDI_TOOLS_DIR: /home/jedi/tools
     depends_on:
       - firecrawl
     cap_drop:
@@ -34,6 +36,8 @@ services:
     cpus: 2.0
     mem_limit: 4g
     pids_limit: 512
+    volumes:
+      - jedi-worker-tools:/home/jedi/tools
     tmpfs:
       - /tmp:rw,nosuid,nodev,exec,size=1g
 
@@ -240,3 +244,5 @@ volumes:
     name: jedi-firecrawl-rabbitmq-data
   firecrawl-postgres-data:
     name: jedi-firecrawl-postgres-data
+  jedi-worker-tools:
+    name: jedi-worker-tools

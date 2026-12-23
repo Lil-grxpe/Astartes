@@ -70,7 +70,17 @@ COPY ghidra /opt/jedi-worker/ghidra
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN npm init -y && npm install playwright && npx playwright install chromium \
     && chmod -R a+rX /opt/playwright \
-    && chown -R jedi:jedi /opt/jedi-worker
+    && mkdir -p /home/jedi/tools/bin /home/jedi/tools/python/bin /home/jedi/tools/npm/bin /home/jedi/tools/cargo/bin /home/jedi/tools/go \
+    && chown -R jedi:jedi /opt/jedi-worker /home/jedi/tools
+
+ENV JEDI_TOOLS_DIR=/home/jedi/tools \
+    PIP_TARGET=/home/jedi/tools/python \
+    NPM_CONFIG_PREFIX=/home/jedi/tools/npm \
+    CARGO_HOME=/home/jedi/tools/cargo \
+    GOPATH=/home/jedi/tools/go \
+    GOBIN=/home/jedi/tools/bin \
+    PYTHONPATH=/home/jedi/tools/python \
+    PATH="/home/jedi/tools/bin:/home/jedi/tools/python/bin:/home/jedi/tools/npm/bin:/home/jedi/tools/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 USER jedi
 CMD ["node", "/opt/jedi-worker/jedi-worker.mjs"]

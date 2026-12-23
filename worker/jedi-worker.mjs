@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -164,6 +165,33 @@ export async function detectCapabilities() {
       }
     } catch {
       // firecrawl unreachable
+    }
+  }
+
+  // Check persistent non-root user-space tool installation (jedi-heavy-worker ONLY)
+  if (process.env.JEDI_ALLOW_WORKER_TOOL_INSTALL === '1') {
+    const toolsDir = getToolsDir();
+    try {
+      await fs.access(toolsDir, fsConstants.W_OK);
+      const mgrChecks = [
+        ['pip', 'python3', ['-m', 'pip', '--version']],
+        ['npm', 'npm', ['--version']],
+        ['cargo', 'cargo', ['--version']],
+        ['go', 'go', ['version']],
+      ];
+      const availableMgrs = [];
+      await Promise.all(
+        mgrChecks.map(async ([mgr, cmd, args]) => {
+          const r = await probeBinary(cmd, args);
+          if (r.ok) availableMgrs.push(mgr);
+        }),
+      );
+      if (availableMgrs.length > 0) {
+        caps.push('tool_install');
+        versions.tool_install = `${availableMgrs.sort().join(',')} @ ${toolsDir}`;
+      }
+    } catch {
+      // Tools directory is absent or read-only (e.g. jedi-pwn-worker)
     }
   }
 
@@ -519,6 +547,81 @@ async function runGhidraJob(jobDir, job, payload, controlUrl, token) {
   };
 }
 
+const TOOL_INSTALL_MANAGERS = ['pip', 'npm', 'cargo', 'go'];
+const TOOL_INSTALL_MAX_PACKAGES = 15;
+const TOOL_INSTALL_MAX_SPEC_LEN = 160;
+const TOOL_INSTALL_PATTERNS = {
+  pip: /^[a-zA-Z0-9][a-zA-Z0-9._\[\]-]*(?:(?:==|>=|<=|~=|!=|>|<)[a-zA-Z0-9._+-]+(?:,(?:==|>=|<=|~=|!=|>|<)[a-zA-Z0-9._+-]+)*)?$/,
+  npm: /^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+(?:@[a-zA-Z0-9._+-]+)?$/,
+  cargo: /^[a-zA-Z0-9][a-zA-Z0-9_-]*(?:@[0-9][a-zA-Z0-9._+-]*)?$/,
+  go: /^[a-zA-Z0-9][a-zA-Z0-9._~\/-]*(?:@[a-zA-Z0-9._+-]+)?$/,
+};
+const TOOL_INSTALL_FORBIDDEN_SUBS = ['..', '://', 'git+', 'file:', 'ssh:', 'http:', 'https:'];
+
+function getToolsDir() {
+  return path.resolve((process.env.JEDI_TOOLS_DIR || '/home/jedi/tools').trim() || '/home/jedi/tools');
+}
+
+function toolsEnvPaths(toolsDir) {
+  return {
+    binDir: path.join(toolsDir, 'bin'),
+    pyDir: path.join(toolsDir, 'python'),
+    pyBinDir: path.join(toolsDir, 'python', 'bin'),
+    npmDir: path.join(toolsDir, 'npm'),
+    npmBinDir: path.join(toolsDir, 'npm', 'bin'),
+    cargoDir: path.join(toolsDir, 'cargo'),
+    cargoBinDir: path.join(toolsDir, 'cargo', 'bin'),
+    goDir: path.join(toolsDir, 'go'),
+  };
+}
+
+export function validateToolInstallRequest(payload) {
+  const manager = typeof payload?.manager === 'string' ? payload.manager.trim().toLowerCase() : '';
+  if (!TOOL_INSTALL_MANAGERS.includes(manager)) {
+    throw new Error(
+      `Gestionnaire refusé ("${manager || 'vide'}"). Seuls ${TOOL_INSTALL_MANAGERS.join(', ')} sont autorisés en espace utilisateur dans jedi-heavy-worker (les paquets système root comme apt restent figés dans l'image Docker).`,
+    );
+  }
+  const rawPackages = payload?.packages;
+  if (!Array.isArray(rawPackages) || rawPackages.length === 0) {
+    throw new Error('Indiquez entre 1 et 15 paquets à installer dans "packages".');
+  }
+  if (rawPackages.length > TOOL_INSTALL_MAX_PACKAGES) {
+    throw new Error(`Trop de paquets demandés (${rawPackages.length}, maximum ${TOOL_INSTALL_MAX_PACKAGES}).`);
+  }
+  const pattern = TOOL_INSTALL_PATTERNS[manager];
+  const packages = [];
+  const seen = new Set();
+  for (const item of rawPackages) {
+    if (typeof item !== 'string') {
+      throw new Error('Chaque nom de paquet doit être une chaîne de caractères.');
+    }
+    const spec = item.trim();
+    if (!spec) throw new Error('Nom de paquet vide refusé.');
+    if (spec.length > TOOL_INSTALL_MAX_SPEC_LEN) {
+      throw new Error(`Spécification de paquet trop longue (max ${TOOL_INSTALL_MAX_SPEC_LEN} caractères).`);
+    }
+    if (spec.startsWith('-')) {
+      throw new Error(`Option/drapeau refusé dans le nom de paquet : "${spec}".`);
+    }
+    if (/[\s;|&$`\\'"(){}\r\n\0]/.test(spec)) {
+      throw new Error(`Caractères interdits dans le nom de paquet : "${spec}".`);
+    }
+    const lower = spec.toLowerCase();
+    if (TOOL_INSTALL_FORBIDDEN_SUBS.some((sub) => lower.includes(sub))) {
+      throw new Error(`Source de paquet non autorisée (URL/chemin/git interdit) : "${spec}".`);
+    }
+    if (!pattern.test(spec)) {
+      throw new Error(`Nom de paquet invalide pour ${manager} : "${spec}".`);
+    }
+    if (!seen.has(spec)) {
+      seen.add(spec);
+      packages.push(spec);
+    }
+  }
+  return { manager, packages };
+}
+
 /** Environnement des processus cibles : jamais les secrets du worker. */
 function workerChildEnv(extra = {}) {
   const env = { ...process.env, ...extra };
@@ -530,7 +633,129 @@ function workerChildEnv(extra = {}) {
   ]) {
     delete env[key];
   }
+  if (process.env.JEDI_TOOLS_DIR) {
+    const t = toolsEnvPaths(getToolsDir());
+    const prefixPath = [t.binDir, t.pyBinDir, t.npmBinDir, t.cargoBinDir].join(path.delimiter);
+    env.PATH = env.PATH ? `${prefixPath}${path.delimiter}${env.PATH}` : prefixPath;
+    env.PYTHONPATH = env.PYTHONPATH ? `${t.pyDir}${path.delimiter}${env.PYTHONPATH}` : t.pyDir;
+    env.PIP_TARGET = t.pyDir;
+    env.NPM_CONFIG_PREFIX = t.npmDir;
+    env.CARGO_HOME = t.cargoDir;
+    env.GOPATH = t.goDir;
+    env.GOBIN = t.binDir;
+  }
   return env;
+}
+
+async function runToolInstallJob(payload) {
+  if (process.env.JEDI_ALLOW_WORKER_TOOL_INSTALL !== '1') {
+    throw new Error(
+      'Installation d’outils désactivée sur ce worker (JEDI_ALLOW_WORKER_TOOL_INSTALL != 1). Utilisez jedi-heavy-worker.',
+    );
+  }
+  const { manager, packages } = validateToolInstallRequest(payload);
+  const toolsDir = getToolsDir();
+  await fs.access(toolsDir, fsConstants.W_OK);
+  const t = toolsEnvPaths(toolsDir);
+  await Promise.all([
+    fs.mkdir(t.binDir, { recursive: true }),
+    fs.mkdir(t.pyBinDir, { recursive: true }),
+    fs.mkdir(t.npmBinDir, { recursive: true }),
+    fs.mkdir(t.cargoBinDir, { recursive: true }),
+    fs.mkdir(t.goDir, { recursive: true }),
+  ]);
+
+  let cmd = '';
+  let args = [];
+  if (manager === 'pip') {
+    cmd = 'python3';
+    args = [
+      '-m',
+      'pip',
+      'install',
+      '--no-cache-dir',
+      '--no-warn-script-location',
+      '--break-system-packages',
+      '--target',
+      t.pyDir,
+      '--',
+      ...packages,
+    ];
+  } else if (manager === 'npm') {
+    cmd = 'npm';
+    args = ['install', '--global', '--prefix', t.npmDir, '--no-audit', '--no-fund', '--', ...packages];
+  } else if (manager === 'cargo') {
+    cmd = 'cargo';
+    args = ['install', '--root', t.cargoDir, '--', ...packages];
+  } else if (manager === 'go') {
+    cmd = 'go';
+    // Every package spec is validated against TOOL_INSTALL_PATTERNS.go and cannot start with '-'.
+    args = ['install', ...packages];
+  }
+
+  let stdout = '';
+  let stderr = '';
+  let exitCode = 0;
+  try {
+    const res = await runExecFile(cmd, args, {
+      cwd: toolsDir,
+      timeout: 180_000,
+      maxBuffer: DEFAULT_TOOL_MAX_BUFFER,
+      extraEnv: {
+        PIP_TARGET: t.pyDir,
+        NPM_CONFIG_PREFIX: t.npmDir,
+        CARGO_HOME: t.cargoDir,
+        GOPATH: t.goDir,
+        GOBIN: t.binDir,
+      },
+    });
+    stdout = String(res.stdout || '').slice(-6000);
+    stderr = String(res.stderr || '').slice(-3000);
+  } catch (err) {
+    exitCode = exitCodeFromResult(err, 1);
+    stdout = String(err?.stdout || '').slice(-6000);
+    stderr = String(err?.stderr || err?.message || '').slice(-3000);
+    return {
+      summary: `Échec installation ${manager} (${packages.join(', ')}) — code ${exitCode}.`,
+      manager,
+      packages,
+      toolsDir,
+      exitCode,
+      stdout,
+      stderr,
+    };
+  }
+
+  // Persist lightweight installation manifest inside the persistent volume
+  const manifestPath = path.join(toolsDir, 'installed.json');
+  let manifest = [];
+  try {
+    const parsed = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+    if (Array.isArray(parsed)) manifest = parsed;
+  } catch {
+    manifest = [];
+  }
+  const now = new Date().toISOString();
+  for (const pkg of packages) {
+    const key = `${manager}:${pkg}`;
+    manifest = manifest.filter((entry) => `${entry?.manager}:${entry?.package}` !== key);
+    manifest.push({ manager, package: pkg, installedAt: now });
+  }
+  const tmpManifest = `${manifestPath}.tmp`;
+  await fs.writeFile(tmpManifest, JSON.stringify(manifest.slice(-200), null, 2), 'utf8');
+  await fs.rename(tmpManifest, manifestPath);
+
+  return {
+    summary: `Installé via ${manager} dans ${toolsDir} : ${packages.join(', ')}.`,
+    manager,
+    packages,
+    toolsDir,
+    exitCode: 0,
+    stdout,
+    stderr,
+    persisted: true,
+    manifestCount: Math.min(200, manifest.length),
+  };
 }
 
 function sanitizeSessionId(raw) {
@@ -1594,6 +1819,8 @@ export async function executeWorkerJob(job, executionPayload, options = {}) {
         return await runDiffBinariesJob(jobDir, executionPayload, controlUrl, token);
       case 'differential_test':
         return await runDifferentialTestJob(jobDir, executionPayload, controlUrl, token);
+      case 'tool_install':
+        return await runToolInstallJob(executionPayload);
       default:
         throw new Error(`Type de tâche Worker inconnu : ${job.kind}`);
     }

@@ -44,7 +44,9 @@ Ou depuis la racine du dépôt :
    docker compose up -d --build
    ```
 
-> **Réseau & isolation** : les services internes Firecrawl (Redis, RabbitMQ, PostgreSQL, Playwright) et le worker standard tournent sur le réseau pont Docker dédié `firecrawl_net` (seule l’API Firecrawl est liée à `127.0.0.1:3002`). Le service `jedi-pwn-worker` reste isolé sur le réseau interne `pwn_net` (`internal: true`), sans `seccomp=unconfined`.
+> **Réseau & isolation** : les services internes Firecrawl (Redis, RabbitMQ, PostgreSQL, Playwright) et le worker standard tournent sur le réseau pont Docker dédié `firecrawl_net` (seule l’API Firecrawl est liée à `127.0.0.1:3002`). Le service `jedi-pwn-worker` reste isolé sur le réseau interne `pwn_net` (`internal: true`), en lecture seule, sans `seccomp=unconfined`.
+>
+> **Outils à la demande (sans root)** : `jedi-heavy-worker` monte le volume persistant `jedi-worker-tools` dans `/home/jedi/tools` (`JEDI_ALLOW_WORKER_TOOL_INSTALL=1` par défaut, désactivable à `0`). Jedi peut y installer des outils espace utilisateur via `pip`, `npm`, `cargo` ou `go` (sans `apt` ni droits root) via la tâche `tool_install`. Les outils installés survivent aux redémarrages du conteneur.
 
 Le Worker apparaît aussitôt **En ligne** côté API et ses résultats (pseudo-C Ghidra, anomalies Playwright, tests Rust/Go/QEMU/Wine) sont disponibles pour OpenCode et les rapports d’audit.
 

@@ -8,6 +8,8 @@ import test from 'node:test';
 import { McpJobManager } from './jobs.ts';
 import { PLAYBOOKS_VERSION, RE_PLAYBOOKS } from '../server/rePlaybooks.ts';
 import { runIndependentSastScan } from '../server/sastScanner.ts';
+import { validateToolInstallRequest } from '../server/toolInstall.ts';
+import { validateToolInstallRequest as validateWorkerToolInstallRequest } from '../worker/jedi-worker.mjs';
 import {
   EvidenceLedger,
   McpInputError,
@@ -743,6 +745,51 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
     assert.equal(pivotPayload.session.method, 'B');
     assert.equal(pivotPayload.session.pivotHistory.length, 1);
 
+    // 15b. tool_install dispatch (validates manager/packages strictly, requires tool_install capability, cancels cleanly)
+    const installBadMgr = await client.request('tools/call', {
+      name: 'jedi_worker',
+      arguments: {
+        action: 'dispatch',
+        kind: 'tool_install',
+        manager: 'apt',
+        packages: ['nmap'],
+      },
+    });
+    assert.equal(installBadMgr.error?.code, -32602);
+
+    const installBadFlag = await client.request('tools/call', {
+      name: 'jedi_worker',
+      arguments: {
+        action: 'dispatch',
+        kind: 'tool_install',
+        manager: 'pip',
+        packages: ['--index-url'],
+      },
+    });
+    assert.equal(installBadFlag.error?.code, -32602);
+
+    const installOk = await client.request('tools/call', {
+      name: 'jedi_worker',
+      arguments: {
+        action: 'dispatch',
+        kind: 'tool_install',
+        manager: 'pip',
+        packages: ['pwntools==4.12.0', 'capstone'],
+      },
+    });
+    assert.equal((installOk.result as { isError: boolean }).isError, false);
+    const installPayload = JSON.parse((installOk.result as { content: Array<{ text: string }> }).content[0].text) as {
+      job: { id: string; kind: string; requiredCapabilities: string[] };
+    };
+    assert.equal(installPayload.job.kind, 'tool_install');
+    assert.deepEqual(installPayload.job.requiredCapabilities, ['tool_install']);
+
+    const cancelInstall = await client.request('tools/call', {
+      name: 'jedi_worker',
+      arguments: { action: 'cancel', jobId: installPayload.job.id },
+    });
+    assert.equal((cancelInstall.result as { isError: boolean }).isError, false);
+
     // 16. Restart MCP server against same JEDI_STORE_DIR and verify SQLite evidence persists!
     await client.close();
     const client2 = new StdioMcpTestClient({
@@ -774,5 +821,35 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
   } finally {
     await client.close();
     await fs.rm(workDir, { recursive: true, force: true });
+  }
+});
+
+test('validateToolInstallRequest stays aligned between server and worker daemon', () => {
+  const validCases: Array<{ manager: string; packages: string[] }> = [
+    { manager: 'pip', packages: ['capstone', 'pwntools==4.12.0', 'requests[socks]>=2.31,<3.0'] },
+    { manager: 'npm', packages: ['tree-sitter-cli', '@scope/pkg@1.2.3'] },
+    { manager: 'cargo', packages: ['ripgrep', 'hexyl@0.14.0'] },
+    { manager: 'go', packages: ['github.com/ffuf/ffuf/v2@latest'] },
+  ];
+  for (const c of validCases) {
+    assert.deepEqual(validateToolInstallRequest(c.manager, c.packages), c);
+    assert.deepEqual(validateWorkerToolInstallRequest(c), c);
+  }
+
+  const invalidCases: Array<{ manager: string; packages: string[] }> = [
+    { manager: 'apt', packages: ['curl'] },
+    { manager: 'pip', packages: ['--extra-index-url'] },
+    { manager: 'pip', packages: ['pkg;id'] },
+    { manager: 'pip', packages: ['https://evil.example/a.whl'] },
+    { manager: 'npm', packages: ['git+https://evil.example/repo.git'] },
+    { manager: 'npm', packages: ['../local-pkg'] },
+    { manager: 'cargo', packages: ['$(whoami)'] },
+    { manager: 'go', packages: ['github.com/a/../b'] },
+    { manager: 'pip', packages: [] },
+    { manager: 'pip', packages: Array.from({ length: 16 }, (_, i) => `pkg${i}`) },
+  ];
+  for (const c of invalidCases) {
+    assert.throws(() => validateToolInstallRequest(c.manager, c.packages));
+    assert.throws(() => validateWorkerToolInstallRequest(c));
   }
 });

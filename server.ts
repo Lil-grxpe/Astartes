@@ -22,6 +22,7 @@ import {
   testOllamaConnection,
 } from './server/settingsManager.ts';
 import { getJediStore } from './server/storage.ts';
+import { validateToolInstallRequest } from './server/toolInstall.ts';
 import { researchToolsForTarget } from './server/toolResearcher.ts';
 import {
   detectCoverageFuzzers,
@@ -1174,6 +1175,7 @@ async function startServer() {
     'xref_surface',
     'diff_binaries',
     'differential_test',
+    'tool_install',
   ]);
   const VALID_WORKER_CAPS = new Set<WorkerCapabilityId>([
     'rust',
@@ -1195,6 +1197,7 @@ async function startServer() {
     'qemu_system',
     'pwn_tools',
     'aflpp',
+    'tool_install',
   ]);
 
   app.get('/api/workers', (req, res) => {
@@ -1279,6 +1282,8 @@ async function startServer() {
       stagingUrl?: string;
       fileName?: string;
       binaryBase64?: string;
+      manager?: string;
+      packages?: unknown;
     };
     const kind = String(body.kind ?? '') as WorkerJobKind;
     if (!VALID_WORKER_KINDS.has(kind)) {
@@ -1299,7 +1304,7 @@ async function startServer() {
         const saved = store.saveBinaryArtifactFromBuffer(buf, safeName);
         artifactId = saved.id;
         fileName = saved.fileName;
-      } else if (kind !== 'playwright_crawl') {
+      } else if (kind !== 'playwright_crawl' && kind !== 'tool_install') {
         res.status(400).json({ error: 'Un binaire (binaryBase64) est requis pour ce type de tâche worker.' });
         return;
       }
@@ -1307,10 +1312,13 @@ async function startServer() {
       const targetFunction = String(body.targetFunction || 'main').slice(0, 160);
       const arch = String(body.arch || '').toLowerCase();
       let requiredCapabilities: WorkerCapabilityId[] = ['ghidra'];
+      let jobLanguage: 'typescript' | 'javascript' | 'python' | 'binary' =
+        kind === 'playwright_crawl' ? 'typescript' : 'binary';
+      let payloadSummary = `${kind} · ${fileName || targetFunction}`;
       const executionPayload: Record<string, unknown> = {
         projectName: fileName || 'opencode-remote',
         targetFunction,
-        language: kind === 'playwright_crawl' ? 'typescript' : 'binary',
+        language: jobLanguage,
         artifactId,
         fileName,
       };
@@ -1321,6 +1329,19 @@ async function startServer() {
       else if (kind === 'afl_fuzz') requiredCapabilities = ['aflpp'];
       else if (kind === 'pwn_analysis' || kind === 'heap_analysis' || kind === 'differential_test') {
         requiredCapabilities = ['pwn_tools'];
+      } else if (kind === 'tool_install') {
+        const validated = validateToolInstallRequest(body.manager, body.packages);
+        requiredCapabilities = ['tool_install'];
+        jobLanguage =
+          validated.manager === 'pip'
+            ? 'python'
+            : validated.manager === 'npm'
+              ? 'javascript'
+              : 'binary';
+        executionPayload.language = jobLanguage;
+        executionPayload.manager = validated.manager;
+        executionPayload.packages = validated.packages;
+        payloadSummary = `tool_install · ${validated.manager}: ${validated.packages.join(', ')}`;
       }
       const stagingUrl =
         kind === 'playwright_crawl' && typeof body.stagingUrl === 'string'
@@ -1333,16 +1354,17 @@ async function startServer() {
         }
         requiredCapabilities = ['playwright'];
         executionPayload.stagingUrl = stagingUrl;
+        payloadSummary = `${kind} · ${stagingUrl}`;
       }
 
       const job = store.createWorkerJob({
         auditId: `opencode-${crypto.randomUUID().slice(0, 8)}`,
         projectName: fileName || 'opencode-remote',
         targetFunction,
-        language: kind === 'playwright_crawl' ? 'typescript' : 'binary',
+        language: jobLanguage,
         kind,
         requiredCapabilities,
-        payloadSummary: `${kind} · ${fileName || stagingUrl || targetFunction}`,
+        payloadSummary,
         stagingUrl,
         executionPayload,
       });
@@ -1385,6 +1407,12 @@ async function startServer() {
       .filter((k): k is WorkerJobKind => VALID_WORKER_KINDS.has(k as WorkerJobKind));
     if (kinds.length === 0) {
       res.status(400).json({ error: 'Sélectionnez au moins une tâche valide pour le Système 2.' });
+      return;
+    }
+    if (kinds.includes('tool_install')) {
+      res.status(400).json({
+        error: 'Utilisez /api/worker-jobs/direct avec manager et packages pour tool_install.',
+      });
       return;
     }
 

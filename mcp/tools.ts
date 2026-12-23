@@ -47,6 +47,7 @@ import {
 } from '../server/securityPolicy.ts';
 import { getJediStore } from '../server/storage.ts';
 import { runLightweightSymbolicSeedHelper, type SymbolicTemplateKind } from '../server/symbolicSeedHelper.ts';
+import { TOOL_INSTALL_MANAGERS, validateToolInstallRequest } from '../server/toolInstall.ts';
 import { probeWebRoutesInSandbox } from '../server/webApiSandbox.ts';
 import {
   dispatchWorkerJobsForAudit,
@@ -118,6 +119,7 @@ const VALID_WORKER_KINDS: readonly WorkerJobKind[] = [
   'xref_surface',
   'diff_binaries',
   'differential_test',
+  'tool_install',
 ];
 const MAX_WORKER_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
@@ -1929,7 +1931,7 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_worker',
       description:
-        'Délègue les analyses lourdes aux conteneurs Docker isolés (Ghidra, QEMU, Wine, APK, Playwright, AFL++, pwn), suit ou annule les tâches (local SQLite ou serveur distant JEDI_CONTROL_URL).',
+        'Délègue les analyses lourdes aux conteneurs Docker isolés (Ghidra, QEMU, Wine, APK, Playwright, AFL++, pwn) ou installe des outils espace utilisateur (pip/npm/cargo/go) dans le volume persistant de jedi-heavy-worker via kind="tool_install", suit ou annule les tâches.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1938,6 +1940,8 @@ export function createJediMcpTools(ctx: {
           binaryPath: { type: 'string', description: 'Chemin d’un binaire local autorisé à envoyer au worker Docker (dispatch direct).' },
           kind: { type: 'string', enum: [...VALID_WORKER_KINDS], description: 'Type de tâche unique pour un dispatch direct.' },
           kinds: { type: 'array', items: { type: 'string', enum: [...VALID_WORKER_KINDS] }, description: 'Types de tâches à envoyer pour un audit existant.' },
+          manager: { type: 'string', enum: [...TOOL_INSTALL_MANAGERS], description: 'Gestionnaire espace utilisateur pour kind="tool_install" (pip, npm, cargo, go).' },
+          packages: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 15, description: 'Paquets à installer (1 à 15) dans le volume persistant de jedi-heavy-worker.' },
           targetFunction: { type: 'string' },
           arch: { type: 'string' },
           stagingUrl: { type: 'string' },
@@ -1957,6 +1961,8 @@ export function createJediMcpTools(ctx: {
             'binaryPath',
             'kind',
             'kinds',
+            'manager',
+            'packages',
             'targetFunction',
             'arch',
             'stagingUrl',
@@ -2080,6 +2086,11 @@ export function createJediMcpTools(ctx: {
             if (kinds.length === 0) {
               throw new McpInputError('Indiquez au moins un type de tâche via "kind" ou "kinds".');
             }
+            if (kinds.includes('tool_install')) {
+              throw new McpInputError(
+                'Utilisez kind="tool_install" en dispatch direct (sans auditId) avec "manager" et "packages".',
+              );
+            }
             for (const k of kinds) assertPwnNativeExecutionAllowed(k);
             const data = await remoteFetchJson(
               `/api/audits/${encodeURIComponent(auditId)}/worker-dispatch`,
@@ -2093,6 +2104,17 @@ export function createJediMcpTools(ctx: {
             throw new McpInputError('Indiquez "auditId" ou un "kind" pour un envoi direct au worker.');
           }
           assertPwnNativeExecutionAllowed(kind);
+          let validatedInstall: { manager: string; packages: string[] } | undefined;
+          if (kind === 'tool_install') {
+            try {
+              validatedInstall = validateToolInstallRequest(
+                readOptionalString(args, 'manager', 24),
+                readOptionalStringArray(args, 'packages', 15, 160),
+              );
+            } catch (err) {
+              throw new McpInputError(err instanceof Error ? err.message : 'Demande tool_install invalide.');
+            }
+          }
           let fileName: string | undefined;
           let binaryBase64: string | undefined;
           const rawBinaryPath = readOptionalString(args, 'binaryPath', 4096);
@@ -2121,6 +2143,8 @@ export function createJediMcpTools(ctx: {
               stagingUrl: rawStagingUrl,
               fileName,
               binaryBase64,
+              manager: validatedInstall?.manager,
+              packages: validatedInstall?.packages,
             },
           });
           return { ok: true, mode: 'remote', ...data };
@@ -2218,6 +2242,11 @@ export function createJediMcpTools(ctx: {
           if (kinds.length === 0) {
             throw new McpInputError('Indiquez au moins un type de tâche via "kind" ou "kinds".');
           }
+          if (kinds.includes('tool_install')) {
+            throw new McpInputError(
+              'Utilisez kind="tool_install" en dispatch direct (sans auditId) avec "manager" et "packages".',
+            );
+          }
           for (const k of kinds) {
             assertPwnNativeExecutionAllowed(k);
           }
@@ -2261,17 +2290,20 @@ export function createJediMcpTools(ctx: {
           const saved = store.saveBinaryArtifactFromBuffer(buf, path.basename(safePath));
           artifactId = saved.id;
           fileName = saved.fileName;
-        } else if (kind !== 'playwright_crawl') {
+        } else if (kind !== 'playwright_crawl' && kind !== 'tool_install') {
           throw new McpInputError('Indiquez "binaryPath" (ou "auditId") pour ce type de tâche worker.');
         }
 
         const targetFunction = readOptionalString(args, 'targetFunction', 160) ?? 'main';
         const arch = (readOptionalString(args, 'arch', 64) ?? '').toLowerCase();
         let requiredCapabilities: WorkerCapabilityId[] = ['ghidra'];
+        let jobLanguage: 'typescript' | 'javascript' | 'python' | 'binary' =
+          kind === 'playwright_crawl' ? 'typescript' : 'binary';
+        let payloadSummary = `${kind} · ${fileName || rawStagingUrl || targetFunction}`;
         const executionPayload: Record<string, unknown> = {
           projectName: fileName || 'opencode-direct',
           targetFunction,
-          language: kind === 'playwright_crawl' ? 'typescript' : 'binary',
+          language: jobLanguage,
           artifactId,
           fileName,
         };
@@ -2282,6 +2314,27 @@ export function createJediMcpTools(ctx: {
         else if (kind === 'afl_fuzz') requiredCapabilities = ['aflpp'];
         else if (kind === 'pwn_analysis' || kind === 'heap_analysis' || kind === 'differential_test') {
           requiredCapabilities = ['pwn_tools'];
+        } else if (kind === 'tool_install') {
+          let validated: { manager: 'pip' | 'npm' | 'cargo' | 'go'; packages: string[] };
+          try {
+            validated = validateToolInstallRequest(
+              readOptionalString(args, 'manager', 24),
+              readOptionalStringArray(args, 'packages', 15, 160),
+            );
+          } catch (err) {
+            throw new McpInputError(err instanceof Error ? err.message : 'Demande tool_install invalide.');
+          }
+          requiredCapabilities = ['tool_install'];
+          jobLanguage =
+            validated.manager === 'pip'
+              ? 'python'
+              : validated.manager === 'npm'
+                ? 'javascript'
+                : 'binary';
+          executionPayload.language = jobLanguage;
+          executionPayload.manager = validated.manager;
+          executionPayload.packages = validated.packages;
+          payloadSummary = `tool_install · ${validated.manager}: ${validated.packages.join(', ')}`;
         }
         const validatedStagingUrl = kind === 'playwright_crawl' ? validateStagingUrl(rawStagingUrl) : undefined;
         if (kind === 'playwright_crawl') {
@@ -2296,10 +2349,10 @@ export function createJediMcpTools(ctx: {
           auditId: `opencode-${crypto.randomUUID().slice(0, 8)}`,
           projectName: fileName || 'opencode-direct',
           targetFunction,
-          language: kind === 'playwright_crawl' ? 'typescript' : 'binary',
+          language: jobLanguage,
           kind,
           requiredCapabilities,
-          payloadSummary: `${kind} · ${fileName || rawStagingUrl || targetFunction}`,
+          payloadSummary,
           stagingUrl: validatedStagingUrl,
           executionPayload,
         });

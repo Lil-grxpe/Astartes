@@ -497,7 +497,8 @@ export type WorkerCapabilityId =
   | 'playwright'
   | 'firecrawl'
   | 'wine'
-  | 'android_jvm';
+  | 'android_jvm'
+  | 'tool_install';
 
 export interface WorkerNodeRecord {
   id: string;
@@ -525,7 +526,8 @@ export type WorkerJobKind =
   | 'afl_fuzz'
   | 'xref_surface'
   | 'diff_binaries'
-  | 'differential_test';
+  | 'differential_test'
+  | 'tool_install';
 
 export type WorkerJobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
