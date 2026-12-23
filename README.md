@@ -37,6 +37,8 @@ Dans OpenCode (TUI), l’agent se choisit avec `/agents` → **Jedi** ou `Shift+
 
 OpenCode charge `opencode.json` (via `mcp/launch.mjs` pour un démarrage instantané), les **18 outils isolés**, le profil d’agent `jedi` et les guides de méthode.
 
+L’agent `jedi` peut aussi s’appuyer sur les **sous-agents OpenCode** (`explore`, `general`, etc.) pour l’exploration et les recherches ciblées : les sous-agents ne doivent jamais exécuter de cible hors du sandbox Jedi, et chaque faille rapportée par `jedi_save_report` exige toujours un `evidenceId` et un `pocExcerpt` issus d’une exécution réelle de la session via les outils `jedi_*`.
+
 ## Commandes prêtes à l’emploi dans OpenCode
 
 - `/triage <binaire>` — Analyse rapide (protections, risques, outils disponibles)
