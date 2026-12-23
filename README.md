@@ -2,15 +2,40 @@
 
 Jedi expose ses moteurs d’analyse de code et de binaires, son bac à sable isolé et ses workers Docker directement à **OpenCode**, sans application de bureau.
 
-## Démarrer avec OpenCode
+## Intégration directe dans OpenCode (obligatoire)
+
+L’agent Jedi doit être **intégré directement dans OpenCode au niveau global** (`~/.config/opencode/`), et pas seulement chargé depuis le dossier du dépôt. Depuis n’importe quel projet, OpenCode doit voir l’agent `jedi`, les commandes `/triage`, `/audit`, etc., le skill `jedi-re` et le serveur MCP `jedi`.
 
 ```bash
 npm install
 npm run build      # Vérifie le code et prépare le démarrage rapide
-opencode --agent jedi
 ```
 
-OpenCode charge automatiquement `opencode.json` (via `mcp/launch.mjs` pour un démarrage instantané), les **18 outils isolés**, le profil d’agent `jedi` et les guides de méthode.
+1. Déclarer le serveur MCP dans la configuration globale d’OpenCode :
+
+```bash
+opencode mcp add jedi --global --env JEDI_MCP_MAX_OUTPUT_BYTES=49152 -- node "$PWD/mcp/launch.mjs"
+```
+
+2. Exposer globalement l’agent, les commandes et le skill (symlinks pour suivre les mises à jour du dépôt) :
+
+```bash
+mkdir -p ~/.config/opencode/agents ~/.config/opencode/commands ~/.config/opencode/skills
+ln -sfn "$PWD/.opencode/agents/jedi.md" ~/.config/opencode/agents/jedi.md
+ln -sfn "$PWD/.opencode/commands/"*.md ~/.config/opencode/commands/
+ln -sfn "$PWD/.opencode/skills/jedi-re" ~/.config/opencode/skills/jedi-re
+```
+
+3. Vérifier l’intégration :
+
+```bash
+opencode mcp list                              # jedi connected
+opencode run --agent jedi "Réponds exactement: JEDI OK"
+```
+
+Dans OpenCode (TUI), l’agent se choisit avec `/agents` → **Jedi** ou `Shift+Tab`. `opencode --agent jedi` n’est pas valide en OpenCode V2 : utiliser `/agents` dans l’interface ou `opencode run --agent jedi ...` en ligne de commande. Le `opencode.json` du dépôt charge aussi `default_agent: "jedi"` et le serveur MCP local quand OpenCode est lancé directement dans ce dossier.
+
+OpenCode charge `opencode.json` (via `mcp/launch.mjs` pour un démarrage instantané), les **18 outils isolés**, le profil d’agent `jedi` et les guides de méthode.
 
 ## Commandes prêtes à l’emploi dans OpenCode
 
@@ -24,10 +49,10 @@ OpenCode charge automatiquement `opencode.json` (via `mcp/launch.mjs` pour un d�
 ## Ce que contient ce dépôt
 
 - `mcp/` — Serveur MCP Jedi (18 outils contrôlés, lanceur rapide, verrouillage des dossiers par défaut, bilan de démarrage complet, preuves conservées dans la base locale même après redémarrage, file de tâches longues, pont Docker local ou distant avec annulation et tests).
-- `opencode.json` — Configuration OpenCode avec une règle explicite pour chacun des 18 outils.
-- `.opencode/agents/jedi.md` — Profil d’agent Jedi (commandes directes bloquées : tout passe par les outils isolés).
-- `.opencode/commands/` — Les 6 raccourcis décrits ci-dessus.
-- `.opencode/skills/jedi-re/` — Index et **9 guides détaillés** (`playbooks/*.md`), vérifiés automatiquement par les tests.
+- `opencode.json` — Configuration OpenCode du dépôt (`default_agent: "jedi"`, serveur MCP local) avec une règle explicite pour chacun des 18 outils.
+- `.opencode/agents/jedi.md` — Profil d’agent Jedi (commandes directes bloquées : tout passe par les outils isolés) ; à lier/déclarer globalement dans `~/.config/opencode/agents/`.
+- `.opencode/commands/` — Les 6 raccourcis décrits ci-dessus ; à lier globalement dans `~/.config/opencode/commands/`.
+- `.opencode/skills/jedi-re/` — Index et **9 guides détaillés** (`playbooks/*.md`), vérifiés automatiquement par les tests ; à lier globalement dans `~/.config/opencode/skills/`.
 - `server/` et `src/` — Moteurs d’analyse, sandbox isolé, base locale, fuzzing, comparaison de binaires, triage et pont Ghidra/pwn.
 - `server.ts` — API serveur locale optionnelle pour les workers Docker distants.
 - `cli/jedi.ts` — Outil en ligne de commande.
