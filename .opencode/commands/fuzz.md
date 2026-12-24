@@ -1,6 +1,7 @@
 ---
 description: Lance une campagne bornée de recherche de plantages sur une cible
 agent: jedi
+model: opencode/deepseek-v4.1-flash-free#high
 ---
 Charge le skill `jedi-re` et son guide `playbooks/harness_fuzz.md`.
 

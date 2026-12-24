@@ -1,6 +1,7 @@
 ---
 description: Compare deux versions d'un binaire pour repérer les changements risqués
 agent: jedi
+model: opencode/deepseek-v4.1-flash-free#max
 ---
 Charge le skill `jedi-re` et son guide `playbooks/patch_diff.md`.
 

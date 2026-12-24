@@ -1,6 +1,7 @@
 ---
 description: Reproduit un plantage et vérifie son impact dans le sandbox isolé
 agent: jedi
+model: opencode/muse-ember-1.1-free#high
 ---
 Charge le skill `jedi-re` et son guide `playbooks/exploit_poc.md`.
 

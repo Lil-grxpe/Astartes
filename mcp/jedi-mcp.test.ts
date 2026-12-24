@@ -7,6 +7,7 @@ import readline from 'node:readline';
 import test from 'node:test';
 import { McpJobManager } from './jobs.ts';
 import { PLAYBOOKS_VERSION, RE_PLAYBOOKS } from '../server/rePlaybooks.ts';
+import { ReKnowledgeBase } from '../server/reKnowledgeBase.ts';
 import { runIndependentSastScan } from '../server/sastScanner.ts';
 import { validateToolInstallRequest } from '../server/toolInstall.ts';
 import { validateToolInstallRequest as validateWorkerToolInstallRequest } from '../worker/jedi-worker.mjs';
@@ -281,9 +282,47 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
     'utf8',
   );
 
+  // Fixture de compétence cybersécurité pour tester catalog/search avant la Passe A.
+  const fixtureSkillsDir = path.join(workDir, 'skills-fixture');
+  const fixtureSkillDir = path.join(fixtureSkillsDir, 'skills', 'testing-mcp-fixture-skill');
+  await fs.mkdir(fixtureSkillDir, { recursive: true });
+  await fs.writeFile(
+    path.join(fixtureSkillDir, 'SKILL.md'),
+    [
+      '---',
+      'name: testing-mcp-fixture-skill',
+      'description: Procedural fixture skill about MCP and Ghidra.',
+      'domain: cybersecurity',
+      'subdomain: malware-analysis',
+      'tags:',
+      '- ghidra',
+      '- fixture',
+      'mitre_attack:',
+      '- T1106',
+      'license: Apache-2.0',
+      '---',
+      '# Testing MCP Fixture Skill',
+      '',
+      '## Overview',
+      '',
+      'This fixture body mentions CreateNamedPipeW and is long enough to be indexed in the knowledge base.',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  await fs.mkdir(storeDir, { recursive: true });
+  const fixtureKb = new ReKnowledgeBase(path.join(storeDir, 'jedi.sqlite'));
+  const fixtureImport = fixtureKb.importCyberSkills(fixtureSkillsDir, { sourcePrefix: 'fixture@test' });
+  fixtureKb.close();
+  assert.equal(fixtureImport.selected, 1);
+  assert.ok(fixtureImport.entries >= 1);
+
   const client = new StdioMcpTestClient({
     JEDI_STORE_DIR: storeDir,
     JEDI_MCP_ALLOWED_ROOTS: workDir,
+    // Le test « fail-closed pwn » ne doit pas dépendre du .env local.
+    JEDI_PWN_NATIVE_EXEC: '',
+    JEDI_WINE_PE_EXEC: '',
   });
 
   try {
@@ -581,6 +620,70 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
     });
     assert.equal((blockedFpFn.result as { isError: boolean }).isError, true);
 
+    // close_clean MUST be refused while still in Pass A step 1 (trust_mapping)
+    const closeDuringTrustMapping = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'close_clean',
+        coveredZones: ['api-auth'],
+        humanReviewPoints: ['vérifier validation du jeton'],
+      },
+    });
+    assert.equal(closeDuringTrustMapping.error?.code, -32602);
+    assert.match(closeDuringTrustMapping.error?.message ?? '', /trust_mapping|Passe A étape 1/);
+
+    // Le catalogue des compétences reste accessible pendant la Passe A (index, sans corps)
+    const catalogRes = await client.request('tools/call', {
+      name: 'jedi_knowledge',
+      arguments: { action: 'catalog' },
+    });
+    assert.equal((catalogRes.result as { isError: boolean }).isError, false);
+    const catalogPayload = JSON.parse((catalogRes.result as { content: Array<{ text: string }> }).content[0].text) as {
+      totalSkills: number;
+      subdomains: Array<{ subdomain: string; count: number }>;
+      skills: Array<{ name: string; subdomain: string; description: string }>;
+    };
+    assert.equal(catalogPayload.totalSkills, 1);
+    assert.equal(catalogPayload.skills[0].name, 'testing-mcp-fixture-skill');
+    assert.equal(catalogPayload.skills[0].subdomain, 'malware-analysis');
+    assert.equal(catalogPayload.subdomains[0].subdomain, 'malware-analysis');
+
+    // La recherche restreinte à category: "cyber-skill" (avec filtre subdomain/tags) est autorisée
+    const skillSearchRes = await client.request('tools/call', {
+      name: 'jedi_knowledge',
+      arguments: {
+        action: 'search',
+        category: 'cyber-skill',
+        subdomain: 'malware-analysis',
+        query: 'CreateNamedPipeW',
+      },
+    });
+    assert.equal((skillSearchRes.result as { isError: boolean }).isError, false);
+    const skillSearchPayload = JSON.parse(
+      (skillSearchRes.result as { content: Array<{ text: string }> }).content[0].text,
+    ) as { hits: Array<{ id: string; tags: string[] }>; ragLocked: boolean };
+    assert.equal(skillSearchPayload.ragLocked, true);
+    assert.ok(skillSearchPayload.hits.length >= 1);
+    assert.ok(skillSearchPayload.hits[0].id.startsWith('skill-testing-mcp-fixture-skill'));
+    assert.ok(skillSearchPayload.hits[0].tags.includes('malware-analysis'));
+    assert.ok(skillSearchPayload.hits[0].tags.includes('T1106'));
+
+    // Un tag absent renvoie bien 0 hit (vrai filtre, pas un ajout OR à la requête FTS)
+    const skillWrongTagRes = await client.request('tools/call', {
+      name: 'jedi_knowledge',
+      arguments: {
+        action: 'search',
+        category: 'cyber-skill',
+        tags: ['cloud-security'],
+        query: 'CreateNamedPipeW',
+      },
+    });
+    assert.equal((skillWrongTagRes.result as { isError: boolean }).isError, false);
+    const skillWrongTagPayload = JSON.parse(
+      (skillWrongTagRes.result as { content: Array<{ text: string }> }).content[0].text,
+    ) as { hits: unknown[] };
+    assert.equal(skillWrongTagPayload.hits.length, 0);
+
     // Reject >5 entry points in a single batch
     const tooManyEntries = await client.request('tools/call', {
       name: 'jedi_triage_session',
@@ -613,6 +716,18 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
       ragLocked: boolean;
     };
     assert.equal(advancePayload.ragLocked, false);
+
+    // close_clean MUST be refused with zero structured log (declarative args are not enough)
+    const closeWithoutLog = await client.request('tools/call', {
+      name: 'jedi_triage_session',
+      arguments: {
+        action: 'close_clean',
+        coveredZones: ['api-auth'],
+        humanReviewPoints: ['vérifier validation du jeton'],
+      },
+    });
+    assert.equal(closeWithoutLog.error?.code, -32602);
+    assert.match(closeWithoutLog.error?.message ?? '', /journalisez/i);
 
     // Record an FP/FN entry and confirm it surfaces post-Pass A
     const recFpFn = await client.request('tools/call', {
@@ -795,6 +910,8 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
     const client2 = new StdioMcpTestClient({
       JEDI_STORE_DIR: storeDir,
       JEDI_MCP_ALLOWED_ROOTS: workDir,
+      JEDI_PWN_NATIVE_EXEC: '',
+      JEDI_WINE_PE_EXEC: '',
     });
     try {
       await client2.request('initialize', {

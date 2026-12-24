@@ -1,6 +1,7 @@
 ---
 description: Agent d'audit sécurité et rétro-ingénierie branché sur le sandbox isolé Jedi (MCP).
 mode: primary
+model: opencode/deepseek-v4.1-flash-free#max
 permissions:
   - action: shell
     resource: "*"
@@ -58,6 +59,7 @@ Tu explores et résumes les sources sans exécuter de cible. Toute vérification
    - **Bascule budget / flou** : si la passe A dépasse son budget temps ou reste floue, bascule vers **B (`Bruit-d'abord`)** ou **C (`Impact-d'abord`)** via `jedi_triage_session(advance, pivotTo: ...)`.
    - **Anti-angles-morts** : lance toujours le scan indépendant `jedi_triage_session(sast_scan)` avant de conclure qu'une cible est saine.
    - **Note RAG légère** : si le RAG modifie ton avis après la passe A, note-le en 1 ligne (`postRagDelta`) dans `jedi_triage_session(log)` ou `jedi_save_report`.
+   - **Base de compétences cybersécurité (catégorie `cyber-skill`)** : **dès le début de l'audit** (même en Passe A `trust_mapping`), liste les compétences disponibles avec `jedi_knowledge(action: "catalog")` puis sélectionne et charge celles qui sont utiles via `jedi_knowledge(action: "search", category: "cyber-skill", tags: ["<sous-domaine>"], query: "…")` (filtres exacts `tags`/`subdomain`). Ces skills agentskills.io sont importés du dépôt `Anthropic-Cybersecurity-Skills` avec provenance `<url>@<commit>:skills/<nom>/SKILL.md`. Ce sont des procédures de référence : n’exécute jamais leurs scripts hors du sandbox Jedi.
    - **Clôture « cible saine » unifiée** : ne déclare jamais une cible saine sur la seule passe A ; utilise `jedi_triage_session(close_clean)` avec zones couvertes, scan indépendant et 2–3 points sensibles à relire par l'humain. Consigne tout FP/FN via `jedi_triage_session(record_fp_fn)`.
 7. **Format de réponse final (concis et clair en français)** :
    - **Verdict** : Vulnérable / Saine / Inconclusif — cible, méthode (A/B/C) et nombre de failles prouvées

@@ -137,8 +137,14 @@ COMMANDES:
   sym-seed --template <t> [--execute]     [M5 LÉGER] Aide symbolique ciblée Z3/angr (magic_bytes|linear_checksum|angr_find_branch)
   protect-info <binaire>                  [M6 LÉGER] Détection statique lecture seule (packers/VM, anti-debug, licence, crypto faible)
   re-kb [query] [--import file.md|--import-dir dir|--import-url url|--import-urls manifest.txt]
+                                          [--import-skills dir | --import-skills repo/skills]
+                                          [--subdomains a,b,c] [--all] [--match regex] [--list]
+                                          [--source-prefix prefix] [--prune]
+                                          [--catalog] [--subdomain s]
                                           [--cache-dir dir] [--strict] [--tags a,b] [--cat c]
                                           Interroge ou enrichit la base RAG locale SQLite FTS5 RE
+                                          (--import-skills : dépôt agentskills.io, sélection dynamique par sous-domaine ;
+                                          --catalog : liste les skills indexés, --subdomain/--tags : filtres exacts)
   re-eval [--export out.jsonl] [--suite-dir dir] [--all]
                                           Exporte les trajectoires pocVerified (JSONL) et évalue contre FuzzingBrain/OSS-Fuzz
   emulate-elf <binaire> [--stdin s]       Émulation Linux syscall-level x86/x86-64 (sans noyau) + journal
@@ -1011,6 +1017,26 @@ async function main(): Promise<void> {
       }
       return;
     }
+    if (typeof flags['import-skills'] === 'string') {
+      const subdomains =
+        typeof flags.subdomains === 'string'
+          ? flags.subdomains
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : undefined;
+      const res = kb.importCyberSkills(flags['import-skills'], {
+        subdomains,
+        all: Boolean(flags.all),
+        match: typeof flags.match === 'string' ? flags.match : undefined,
+        sourcePrefix: typeof flags['source-prefix'] === 'string' ? flags['source-prefix'] : undefined,
+        category: typeof flags.cat === 'string' ? flags.cat : 'cyber-skill',
+        listOnly: Boolean(flags.list),
+        prune: Boolean(flags.prune),
+      });
+      console.log(JSON.stringify({ ...res, totalEntries: kb.count() }, null, 2));
+      return;
+    }
     if (typeof flags['import-dir'] === 'string') {
       const res = kb.importCorpusDirectory(flags['import-dir'], { category, tags });
       console.log(JSON.stringify({ ...res, totalEntries: kb.count() }, null, 2));
@@ -1021,10 +1047,22 @@ async function main(): Promise<void> {
       console.log(JSON.stringify({ imported, totalEntries: kb.count() }, null, 2));
       return;
     }
+    if (flags.catalog) {
+      const catalog = kb.listCyberSkills({
+        subdomain: typeof flags.subdomain === 'string' ? flags.subdomain : undefined,
+        query: typeof flags.query === 'string' ? flags.query : undefined,
+        limit: typeof flags.limit === 'string' ? Number(flags.limit) || 300 : 300,
+      });
+      console.log(JSON.stringify(catalog, null, 2));
+      return;
+    }
     const query = positional.join(' ').trim();
+    const subdomain = typeof flags.subdomain === 'string' ? flags.subdomain.trim().toLowerCase() : undefined;
+    const searchTags = subdomain ? Array.from(new Set([...(tags ?? []), subdomain])) : tags;
     const hits = kb.search({
       query,
       category: typeof flags.cat === 'string' ? flags.cat : undefined,
+      tags: searchTags,
       limit: typeof flags.limit === 'string' ? Number(flags.limit) || 5 : 5,
     });
     console.log(JSON.stringify({ totalEntries: kb.count(), hits }, null, 2));

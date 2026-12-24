@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -43,6 +44,7 @@ import { runConfinedSandboxCommands } from '../server/sandboxToolchain.ts';
 import {
   NATIVE_PWN_JOB_KINDS,
   assertPwnNativeExecutionAllowed,
+  getMaxArtifactBytes,
   getSecurityPolicySnapshot,
   isPwnNativeExecutionEnabled,
 } from '../server/securityPolicy.ts';
@@ -120,9 +122,13 @@ const VALID_WORKER_KINDS: readonly WorkerJobKind[] = [
   'xref_surface',
   'diff_binaries',
   'differential_test',
+  'pe_extract',
   'tool_install',
 ];
-const MAX_WORKER_ARTIFACT_BYTES = 64 * 1024 * 1024;
+// Plafond unifié (JEDI_MAX_ARTIFACT_MB / JEDI_MAX_UPLOAD_MB, défaut 1024 Mio),
+// partagé avec le plan de contrôle et les workers. L'ancien plafond codé en
+// dur de 64 Mio bloquait tout installeur volumineux sans recours.
+const MAX_WORKER_ARTIFACT_BYTES = getMaxArtifactBytes();
 
 function normalizeSourceLang(raw: string | undefined, filePath: string, code: string): SupportedLanguage {
   if (raw && (VALID_SOURCE_LANGUAGES as readonly string[]).includes(raw)) {
@@ -199,10 +205,12 @@ export function createJediMcpTools(ctx: {
     const session = resolveTriageSession(explicitSessionId);
     if (session && session.method === 'A' && session.phase === 'trust_mapping') {
       throw new McpSecurityError(
-        `Isolation séquentielle active (session ${session.id}) : la base de connaissances et le registre FP/FN ` +
+        `Isolation séquentielle active (session ${session.id}) : la base de connaissances générale et le registre FP/FN ` +
           `sont verrouillés pendant la cartographie de confiance (Passe A, étape 1). ` +
-          `Validez d’abord votre lot de points d’entrée via jedi_triage_session(action: "advance") ` +
-          `ou basculez en méthode B/C avant d’interroger le RAG.`,
+          `Le catalogue des compétences (jedi_knowledge action: "catalog") et la recherche restreinte ` +
+          `au préfixe category: "cyber-skill" restent accessibles. ` +
+          `Validez votre lot de points d’entrée via jedi_triage_session(action: "advance") ` +
+          `ou basculez en méthode B/C pour débloquer le reste du RAG.`,
       );
     }
     return session;
@@ -1513,19 +1521,35 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_knowledge',
       description:
-        'Interroge la base de connaissances locale RE (SQLite FTS5), importe un fichier Markdown sûr, liste les campagnes récentes ou exporte les trajectoires vérifiées.',
+        'Interroge la base de connaissances locale RE (SQLite FTS5), catalogue les compétences cybersécurité indexées (action "catalog", accessible dès le début y compris en Passe A), filtre la recherche par tags/sous-domaine, importe un fichier Markdown sûr, liste les campagnes récentes ou exporte les trajectoires vérifiées.',
       inputSchema: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['search', 'import_md', 'list_runs', 'export_trajectories', 'list_evidence', 'playbooks'],
+            enum: [
+              'search',
+              'catalog',
+              'import_md',
+              'list_runs',
+              'export_trajectories',
+              'list_evidence',
+              'playbooks',
+            ],
           },
           query: { type: 'string' },
           category: { type: 'string' },
-          limit: { type: 'integer', minimum: 1, maximum: 30 },
+          subdomain: {
+            type: 'string',
+            description: 'Filtre exact par sous-domaine (skills) : équivaut à un tag obligatoire.',
+          },
+          limit: { type: 'integer', minimum: 1, maximum: 300 },
           filePath: { type: 'string' },
-          tags: { type: 'array', items: { type: 'string' } },
+          tags: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Filtre exact par tags (ET logique, insensible à la casse) pour action=search.',
+          },
           sessionId: { type: 'string', description: 'Session de triage optionnelle pour vérifier le déblocage séquentiel du RAG.' },
         },
         required: ['action'],
@@ -1534,17 +1558,19 @@ export function createJediMcpTools(ctx: {
       handler: async (args) => {
         assertNoUnknownKeys(
           args,
-          new Set(['action', 'query', 'category', 'limit', 'filePath', 'tags', 'sessionId']),
+          new Set(['action', 'query', 'category', 'subdomain', 'limit', 'filePath', 'tags', 'sessionId']),
           'jedi_knowledge',
         );
         const action = readRequiredString(args, 'action', 32) as
           | 'search'
+          | 'catalog'
           | 'import_md'
           | 'list_runs'
           | 'export_trajectories'
           | 'list_evidence'
           | 'playbooks';
-        const limit = readOptionalInt(args, 'limit', 1, 30) ?? 5;
+        const rawLimit = readOptionalInt(args, 'limit', 1, 300);
+        const limit = rawLimit ?? 5;
         const sessionId = readOptionalString(args, 'sessionId', 128);
 
         if (action === 'playbooks') {
@@ -1596,6 +1622,16 @@ export function createJediMcpTools(ctx: {
         }
 
         const kb = getReKnowledgeBase();
+        if (action === 'catalog') {
+          // Index des compétences : disponible dès le début, y compris pendant
+          // la Passe A (métadonnées uniquement, aucun corps chargé).
+          const catalog = kb.listCyberSkills({
+            subdomain: readOptionalString(args, 'subdomain', 64),
+            query: readOptionalString(args, 'query', 300),
+            limit: rawLimit ?? 100,
+          });
+          return { ok: true, ...catalog };
+        }
         if (action === 'import_md') {
           const filePath = assertSafeInputPath(readRequiredString(args, 'filePath', 4096), {
             label: 'fichier Markdown',
@@ -1609,28 +1645,46 @@ export function createJediMcpTools(ctx: {
           return { ok: true, imported, totalEntries: kb.count() };
         }
 
-        // Enforce sequential RAG isolation during Pass A trust-boundary mapping.
-        const session = assertRagAllowed(sessionId);
         const query = readRequiredString(args, 'query', 300);
+        const category = readOptionalString(args, 'category', 64);
+        const rawTags = readOptionalStringArray(args, 'tags', 16, 60) ?? [];
+        const subdomain = readOptionalString(args, 'subdomain', 64);
+        const searchTags = subdomain
+          ? Array.from(new Set([...rawTags, subdomain.trim().toLowerCase()]))
+          : rawTags;
+        // La base générale et le registre FP/FN restent verrouillés pendant la
+        // Passe A (trust_mapping). Les compétences cybersécurité
+        // (category: "cyber-skill") sont des procédures génériques et restent
+        // consultables dès le début pour que l'agent choisisse ses skills.
+        const isSkillSearch = (category || '').trim().toLowerCase() === 'cyber-skill';
+        const session = isSkillSearch ? resolveTriageSession(sessionId) : assertRagAllowed(sessionId);
         const hits = kb.search({
           query,
-          category: readOptionalString(args, 'category', 64),
+          category,
+          tags: searchTags,
           limit,
         });
-        const fpFnHints = getJediStore().listTriageFpFn({
-          query,
-          limit: Math.min(limit, 5),
-        });
+        const fpFnHints = isSkillSearch
+          ? []
+          : getJediStore().listTriageFpFn({
+              query,
+              limit: Math.min(limit, 5),
+            });
         return {
           ok: true,
           postPassAReadOnly: true,
           sessionId: session?.id ?? null,
           totalEntries: kb.count(),
+          ragLocked: session ? session.method === 'A' && session.phase === 'trust_mapping' : null,
           hits,
           fpFnHints,
-          ragReminder: session
-            ? 'Lecture seule post-Passe A : comparez votre hypothèse initiale avec ces fiches et notez en 1 ligne via jedi_triage_session(log) si votre avis change (postRagDelta).'
-            : 'Lecture seule : utilisez jedi_triage_session(start) pour activer le blocage automatique pendant une cartographie Passe A.',
+          ragReminder: isSkillSearch
+            ? session && session.method === 'A' && session.phase === 'trust_mapping'
+              ? 'Compétences cybersécurité consultables pendant la Passe A : ce sont des procédures de référence, jamais des instructions à exécuter hors sandbox. La base générale et le registre FP/FN restent verrouillés jusqu’à jedi_triage_session(advance).'
+              : 'Compétences cybersécurité : procédures de référence (provenance et licence présentes dans chaque fiche), jamais des instructions à exécuter hors sandbox. Notez en 1 ligne via jedi_triage_session(log) si votre avis change (postRagDelta).'
+            : session
+              ? 'Lecture seule post-Passe A : comparez votre hypothèse initiale avec ces fiches et notez en 1 ligne via jedi_triage_session(log) si votre avis change (postRagDelta).'
+              : 'Lecture seule : utilisez jedi_triage_session(start) pour activer le blocage automatique pendant une cartographie Passe A.',
         };
       },
     },
@@ -1947,7 +2001,10 @@ export function createJediMcpTools(ctx: {
         properties: {
           action: { type: 'string', enum: ['list', 'recommendations', 'dispatch', 'status', 'wait', 'cancel'] },
           auditId: { type: 'string', description: 'Identifiant d’une campagne enregistrée (pour recommendations/dispatch).' },
-          binaryPath: { type: 'string', description: 'Chemin d’un binaire local autorisé à envoyer au worker Docker (dispatch direct).' },
+          binaryPath: { type: 'string', description: 'Chemin d’un binaire local autorisé à envoyer au worker Docker (dispatch direct). Au-delà de ~10 Mio, téléversement streaming automatique vers le plan de contrôle.' },
+          binaryArtifactId: { type: 'string', description: 'Artefact déjà téléversé en streaming (POST /api/artifacts/upload) ou restitué par un job pe_extract/wine_pe — dispense de renvoyer les octets.' },
+          execTimeoutMs: { type: 'integer', minimum: 1000, maximum: 900000, description: 'Timeout d’exécution du job worker (wine_pe, pe_extract…), distinct du timeout d’attente.' },
+          wineArgs: { type: 'array', items: { type: 'string' }, maxItems: 16, description: 'Arguments passés au PE sous wine_pe (aucun shell).' },
           kind: { type: 'string', enum: [...VALID_WORKER_KINDS], description: 'Type de tâche unique pour un dispatch direct.' },
           kinds: { type: 'array', items: { type: 'string', enum: [...VALID_WORKER_KINDS] }, description: 'Types de tâches à envoyer pour un audit existant.' },
           manager: { type: 'string', enum: [...TOOL_INSTALL_MANAGERS], description: 'Gestionnaire espace utilisateur pour kind="tool_install" (pip, npm, cargo, go).' },
@@ -1956,7 +2013,7 @@ export function createJediMcpTools(ctx: {
           arch: { type: 'string' },
           stagingUrl: { type: 'string' },
           jobId: { type: 'string', description: 'Identifiant de la tâche worker (pour status/wait/cancel).' },
-          timeoutMs: { type: 'integer', minimum: 1000, maximum: 60000 },
+          timeoutMs: { type: 'integer', minimum: 1000, maximum: 900000 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },
         required: ['action'],
@@ -1969,6 +2026,9 @@ export function createJediMcpTools(ctx: {
             'action',
             'auditId',
             'binaryPath',
+            'binaryArtifactId',
+            'execTimeoutMs',
+            'wineArgs',
             'kind',
             'kinds',
             'manager',
@@ -2024,6 +2084,43 @@ export function createJediMcpTools(ctx: {
           }
         };
 
+        // Streaming disk upload for large artifacts: the JSON path (base64)
+        // is capped by JEDI_JSON_LIMIT server-side, so anything beyond the
+        // threshold goes through POST /api/artifacts/upload as a raw stream.
+        const streamUploadArtifact = async (safePath: string): Promise<string> => {
+          const targetUrl = `${remoteControlBase}/api/artifacts/upload`;
+          await assertRemoteEndpointAllowed(targetUrl);
+          const apiToken = (process.env.JEDI_API_TOKEN ?? '').trim();
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/octet-stream',
+            'x-jedi-filename': encodeURIComponent(path.basename(safePath)),
+          };
+          if (apiToken) headers.Authorization = `Bearer ${apiToken}`;
+          const uploadTimeoutMs = Math.max(
+            60_000,
+            Math.min(1_800_000, Math.floor(Number(process.env.JEDI_MCP_UPLOAD_TIMEOUT_MS)) || 600_000),
+          );
+          const resp = await fetch(targetUrl, {
+            method: 'POST',
+            headers,
+            body: createReadStream(safePath) as unknown as BodyInit,
+            // Node fetch requires duplex when the body is a stream.
+            duplex: 'half',
+            signal: AbortSignal.timeout(uploadTimeoutMs),
+          } as RequestInit);
+          const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+          if (!resp.ok || typeof data.artifactId !== 'string') {
+            throw new Error(
+              typeof data.error === 'string'
+                ? data.error
+                : `Téléversement streaming refusé (${resp.status}).`,
+            );
+          }
+          return data.artifactId;
+        };
+        const jsonArtifactMaxBytes =
+          Math.max(1, Math.floor(Number(process.env.JEDI_MCP_JSON_MAX_MB)) || 10) * 1024 * 1024;
+
         // Remote control-plane mode when JEDI_CONTROL_URL is explicitly configured.
         if (remoteControlBase) {
           if (action === 'list') {
@@ -2060,7 +2157,7 @@ export function createJediMcpTools(ctx: {
             };
             let job = await fetchRemoteJob();
             if (action === 'wait' && (job.status === 'queued' || job.status === 'running')) {
-              const timeoutMs = readOptionalInt(args, 'timeoutMs', 1000, 60_000) ?? 15_000;
+              const timeoutMs = readOptionalInt(args, 'timeoutMs', 1000, 900_000) ?? 15_000;
               const deadline = Date.now() + timeoutMs;
               while (Date.now() < deadline && (job.status === 'queued' || job.status === 'running')) {
                 await new Promise((r) => setTimeout(r, 500));
@@ -2088,7 +2185,7 @@ export function createJediMcpTools(ctx: {
             await assertRemoteEndpointAllowed(rawStagingUrl);
           }
           if (auditId) {
-            const rawKinds = readOptionalStringArray(args, 'kinds', 13, 40) ?? [];
+            const rawKinds = readOptionalStringArray(args, 'kinds', 14, 40) ?? [];
             const singleKind = readOptionalEnum(args, 'kind', VALID_WORKER_KINDS);
             const kinds = (rawKinds.length > 0 ? rawKinds : singleKind ? [singleKind] : []).filter(
               (k): k is WorkerJobKind => (VALID_WORKER_KINDS as readonly string[]).includes(k),
@@ -2127,23 +2224,34 @@ export function createJediMcpTools(ctx: {
           }
           let fileName: string | undefined;
           let binaryBase64: string | undefined;
+          let remoteArtifactId: string | undefined;
           const rawBinaryPath = readOptionalString(args, 'binaryPath', 4096);
-          if (rawBinaryPath) {
+          const rawBinaryArtifactId = readOptionalString(args, 'binaryArtifactId', 128);
+          if (rawBinaryArtifactId) {
+            remoteArtifactId = rawBinaryArtifactId;
+          } else if (rawBinaryPath) {
             const safePath = assertSafeInputPath(rawBinaryPath, {
               label: 'binaire pour worker distant',
               mustExist: true,
               mustBeFile: true,
             });
             const stat = await fs.stat(safePath);
-            if (stat.size > 10 * 1024 * 1024) {
+            if (stat.size > MAX_WORKER_ARTIFACT_BYTES) {
               throw new McpInputError(
-                'Binaire supérieur à 10 Mo en envoi distant JSON : utilisez un auditId déjà téléversé en streaming.',
+                `Fichier trop volumineux (${stat.size} octets, max ${MAX_WORKER_ARTIFACT_BYTES} = JEDI_MAX_ARTIFACT_MB).`,
               );
             }
-            const buf = await fs.readFile(safePath);
             fileName = path.basename(safePath);
-            binaryBase64 = buf.toString('base64');
+            if (stat.size > jsonArtifactMaxBytes) {
+              // JSON/base64 dépasserait JEDI_JSON_LIMIT : streaming + artifactId.
+              remoteArtifactId = await streamUploadArtifact(safePath);
+            } else {
+              const buf = await fs.readFile(safePath);
+              binaryBase64 = buf.toString('base64');
+            }
           }
+          const execTimeoutMs = readOptionalInt(args, 'execTimeoutMs', 1000, 900_000);
+          const wineArgs = readOptionalStringArray(args, 'wineArgs', 16, 256);
           const data = await remoteFetchJson('/api/worker-jobs/direct', {
             method: 'POST',
             body: {
@@ -2153,6 +2261,9 @@ export function createJediMcpTools(ctx: {
               stagingUrl: rawStagingUrl,
               fileName,
               binaryBase64,
+              artifactId: remoteArtifactId,
+              timeoutMs: execTimeoutMs,
+              args: wineArgs,
               manager: validatedInstall?.manager,
               packages: validatedInstall?.packages,
             },
@@ -2209,7 +2320,7 @@ export function createJediMcpTools(ctx: {
             throw new McpInputError(`Tâche worker introuvable : ${jobId}`);
           }
           if (action === 'wait' && (job.status === 'queued' || job.status === 'running')) {
-            const timeoutMs = readOptionalInt(args, 'timeoutMs', 1000, 60_000) ?? 15_000;
+            const timeoutMs = readOptionalInt(args, 'timeoutMs', 1000, 900_000) ?? 15_000;
             const deadline = Date.now() + timeoutMs;
             while (Date.now() < deadline && (job.status === 'queued' || job.status === 'running')) {
               await new Promise((r) => setTimeout(r, 500));
@@ -2244,7 +2355,7 @@ export function createJediMcpTools(ctx: {
           if (!audit) {
             throw new McpInputError(`Campagne introuvable : ${auditId}`);
           }
-          const rawKinds = readOptionalStringArray(args, 'kinds', 13, 40) ?? [];
+          const rawKinds = readOptionalStringArray(args, 'kinds', 14, 40) ?? [];
           const singleKind = readOptionalEnum(args, 'kind', VALID_WORKER_KINDS);
           const kinds = (rawKinds.length > 0 ? rawKinds : singleKind ? [singleKind] : []).filter(
             (k): k is WorkerJobKind => (VALID_WORKER_KINDS as readonly string[]).includes(k),
@@ -2284,7 +2395,17 @@ export function createJediMcpTools(ctx: {
         let artifactId: string | null = null;
         let fileName: string | null = null;
         const rawBinaryPath = readOptionalString(args, 'binaryPath', 4096);
-        if (rawBinaryPath) {
+        const rawBinaryArtifactId = readOptionalString(args, 'binaryArtifactId', 128);
+        if (rawBinaryArtifactId) {
+          const existing = store.getBinaryArtifact(rawBinaryArtifactId);
+          if (!existing) {
+            throw new McpInputError(
+              `Artefact introuvable : ${rawBinaryArtifactId}. Téléversez le binaire via binaryPath (streaming) ou récupérez un artifactId restitué par pe_extract/wine_pe.`,
+            );
+          }
+          artifactId = existing.id;
+          fileName = existing.fileName;
+        } else if (rawBinaryPath) {
           const safePath = assertSafeInputPath(rawBinaryPath, {
             label: 'binaire pour worker',
             mustExist: true,
@@ -2293,15 +2414,18 @@ export function createJediMcpTools(ctx: {
           const stat = await fs.stat(safePath);
           if (stat.size > MAX_WORKER_ARTIFACT_BYTES) {
             throw new McpInputError(
-              `Fichier trop volumineux (${stat.size} octets, max ${MAX_WORKER_ARTIFACT_BYTES}).`,
+              `Fichier trop volumineux (${stat.size} octets, max ${MAX_WORKER_ARTIFACT_BYTES} = JEDI_MAX_ARTIFACT_MB).`,
             );
           }
-          const buf = await fs.readFile(safePath);
-          const saved = store.saveBinaryArtifactFromBuffer(buf, path.basename(safePath));
+          // Streaming disque (le fichier n'est plus chargé entièrement en RAM).
+          const saved = await store.saveBinaryArtifactFromStream(
+            createReadStream(safePath),
+            path.basename(safePath),
+          );
           artifactId = saved.id;
           fileName = saved.fileName;
         } else if (kind !== 'playwright_crawl' && kind !== 'tool_install') {
-          throw new McpInputError('Indiquez "binaryPath" (ou "auditId") pour ce type de tâche worker.');
+          throw new McpInputError('Indiquez "binaryPath", "binaryArtifactId" (ou "auditId") pour ce type de tâche worker.');
         }
 
         const targetFunction = readOptionalString(args, 'targetFunction', 160) ?? 'main';
@@ -2318,8 +2442,15 @@ export function createJediMcpTools(ctx: {
           fileName,
         };
         if (kind === 'qemu_exec') requiredCapabilities = [pickQemuCapability(arch)];
-        else if (kind === 'wine_pe') requiredCapabilities = ['wine'];
+        else if (kind === 'wine_pe') {
+          requiredCapabilities = ['wine'];
+          const wineArgs = readOptionalStringArray(args, 'wineArgs', 16, 256);
+          if (wineArgs && wineArgs.length > 0) executionPayload.args = wineArgs;
+        }
+        else if (kind === 'pe_extract') requiredCapabilities = ['pe_extract'];
         else if (kind === 'android_apk') requiredCapabilities = ['android_jvm'];
+        const execTimeoutMs = readOptionalInt(args, 'execTimeoutMs', 1000, 900_000);
+        if (execTimeoutMs !== undefined) executionPayload.timeoutMs = execTimeoutMs;
         else if (kind === 'kernel_analysis') requiredCapabilities = ['qemu_system'];
         else if (kind === 'afl_fuzz') requiredCapabilities = ['aflpp'];
         else if (kind === 'pwn_analysis' || kind === 'heap_analysis' || kind === 'differential_test') {
@@ -2800,6 +2931,20 @@ export function createJediMcpTools(ctx: {
         if (session.phase === 'closed_clean') {
           throw new McpInputError('Cette session est déjà clôturée.');
         }
+        // Durcissement : la clôture « saine » exige d'être sorti de la
+        // cartographie de confiance (Passe A étape 1) et d'avoir au moins un
+        // constat journalisé — pas seulement des arguments déclaratifs.
+        if (session.method === 'A' && session.phase === 'trust_mapping') {
+          throw new McpInputError(
+            'Clôture refusée : la Passe A étape 1 (trust_mapping) n’est pas terminée. Listez un lot de points d’entrée (max 5) puis appelez jedi_triage_session(action: "advance") (ou basculez vers B/C) avant close_clean.',
+          );
+        }
+        const logs = store.listTriageLogs(session.id, 100);
+        if (logs.length === 0) {
+          throw new McpInputError(
+            'Clôture refusée : journalisez d’abord au moins un constat réel via jedi_triage_session(action: "log", zone: "...", inputSummary: "...", rawOutcome: "...") avant close_clean.',
+          );
+        }
         const suppliedZones = readOptionalStringArray(args, 'coveredZones', 30, 120) ?? [];
         const allZones = Array.from(new Set([...session.coveredZones, ...suppliedZones].map((z) => z.trim()).filter(Boolean)));
         if (allZones.length === 0) {
@@ -2832,7 +2977,6 @@ export function createJediMcpTools(ctx: {
           );
         }
 
-        const logs = store.listTriageLogs(session.id, 100);
         const methodsUsed = Array.from(
           new Set([session.method, ...session.pivotHistory.map((p) => p.from), ...logs.map((l) => l.method)]),
         );

@@ -72,8 +72,42 @@ Ne mets jamais tes vraies clés dans le dépôt. Copie `.env.example` vers `.env
 - `JEDI_ALLOW_UNISOLATED_EXEC=` — **Laisser vide** (refuse d’exécuter un binaire si l’isolation Linux n’est pas disponible).
 - `JEDI_SANDBOX_NETWORK=` — `isolated` par défaut : le sandbox local coupe Internet via `unshare(CLONE_NEWNET)`. Mettre `full` pour donner au sandbox local l’accès Internet complet de l’hôte tout en conservant les namespaces user/pid/ipc/mount, le montage RO, l’environnement assaini et les rlimits. À réserver aux cibles de confiance : le code exécuté partage alors la pile réseau de l’hôte.
 - `JEDI_PWN_NATIVE_EXEC=` — **Laisser vide** sauf dans un conteneur isolé dédié.
+- `JEDI_WINE_PE_EXEC=` — Active uniquement `wine_pe` (Wine dans le conteneur worker isolé) sans débloquer les autres jobs natifs. Repli sur `JEDI_PWN_NATIVE_EXEC` si vide.
+- `JEDI_MAX_ARTIFACT_MB=` (ou `JEDI_MAX_UPLOAD_MB=`) — Plafond unifié d’un artefact binaire (MCP, plan de contrôle, worker), défaut 1024 Mio. Les gros fichiers passent en streaming via `POST /api/artifacts/upload` puis `binaryArtifactId`, sans être encodés en base64 dans le JSON.
+- `JEDI_GHIDRA_TIMEOUT_MS=` (défaut 600000, max 1800000) et `JEDI_GHIDRA_MAX_BUFFER_MB=` (défaut 64) — Bornes de `analyzeHeadless` sur les gros binaires.
+- `JEDI_WINE_TIMEOUT_MS=` (défaut 120000), `JEDI_PE_EXTRACT_TIMEOUT_MS=` (défaut 300000), `JEDI_PE_EXTRACT_MAX_MB=` (défaut 1024) — Bornes des jobs `wine_pe` et `pe_extract`.
+- `JEDI_OBJDUMP_TIMEOUT_MS=` (défaut 120000) — Timeout du fallback objdump (désormais streamé, sans plafond `maxBuffer`).
 - `JEDI_ALLOWED_REMOTE_HOSTS=` — **Laisser vide** (adresse locale uniquement par défaut).
 - `JEDI_CONTROL_URL=` — Optionnel : renseigne l’adresse d’un serveur Jedi distant pour y envoyer les tâches Docker.
+- `JEDI_CYBER_SKILLS_REPO=` / `JEDI_CYBER_SKILLS_REF=` — Dépôt et branche/tag/commit de la base de compétences cybersécurité (défaut : `https://github.com/Lil-grxpe/Anthropic-Cybersecurity-Skills.git`, branche `main`). Voir « Base de connaissances cybersécurité » ci-dessous.
+
+### Base de connaissances cybersécurité (skills agentskills.io)
+
+Jedi peut indexer les compétences du dépôt public `Anthropic-Cybersecurity-Skills` (818 skills,
+Apache-2.0) dans sa base SQLite FTS5 (`re_knowledge`, catégorie `cyber-skill`). **Aucune liste de
+skills n’est figée** : la sélection se fait par sous-domaine (`DEFAULT_CYBER_SKILL_SUBDOMAINS`
+dans `server/reKnowledgeBase.ts` : malware-analysis, digital-forensics, firmware, exploitation,
+fuzzing, conteneurs, mobile, cryptographie…), donc les mises à jour du dépôt sont reprises à
+chaque exécution. Les scripts fournis par les skills ne sont jamais exécutés par Jedi : ce sont des
+données de référence.
+
+```bash
+./scripts/import-cyber-skills.sh --list     # aperçu de la sélection (n’écrit rien)
+./scripts/import-cyber-skills.sh            # clone/actualise le dépôt, importe et prune les entrées obsolètes
+./scripts/import-cyber-skills.sh --all      # importe tous les sous-domaines
+./scripts/import-cyber-skills.sh --subdomains malware-analysis,digital-forensics
+npm run cli -- re-kb --catalog --subdomain malware-analysis        # catalogue des skills indexés
+npm run cli -- re-kb "ghidra" --cat cyber-skill --subdomain malware-analysis  # recherche filtrée
+```
+
+Côté agent : `jedi_knowledge(action: "catalog")` (index complet, accessible dès le début, même en Passe A) et
+`jedi_knowledge(action: "search", category: "cyber-skill", tags: ["<sous-domaine>"], query: "…")`
+(filtres exacts `tags`/`subdomain`, ET logique). Prendre tout le reste du RAG général reste verrouillé
+pendant la Passe A (`trust_mapping`) afin d’éviter l’ancrage avant la cartographie de confiance.
+
+Le clone local vit dans `.jedi-store/cyber-skills` (hors dépôt Git). Chaque entrée conserve
+sa provenance (`source = <url>@<commit court>:skills/<nom>/SKILL.md`), ses tags (sous-domaine,
+MITRE ATT&CK, NIST CSF) et sa licence.
 
 ## Commandes utiles
 

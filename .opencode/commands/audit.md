@@ -1,6 +1,7 @@
 ---
 description: Audit ciblé d'un fichier source dans le bac à sable isolé
 agent: jedi
+model: opencode/deepseek-v4.1-flash-free#max
 ---
 Charge le skill `jedi-re`, `METHODOLOGY.md` et les guides pertinents (`playbooks/xrefs.md`, `playbooks/exploit_poc.md`, `playbooks/report.md`).
 

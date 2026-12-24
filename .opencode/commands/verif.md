@@ -1,6 +1,7 @@
 ---
 description: Vérifie qu'un correctif élimine réellement une faille avant/après
 agent: jedi
+model: opencode/deepseek-v4.1-flash-free#max
 ---
 Charge le skill `jedi-re` et son guide `playbooks/report.md`.
 

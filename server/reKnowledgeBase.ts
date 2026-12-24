@@ -73,6 +73,209 @@ export interface ReUrlManifestImportResult {
   failures: Array<{ url: string; error: string }>;
 }
 
+/**
+ * Sous-domaines du dépôt « Anthropic-Cybersecurity-Skills » jugés utiles pour
+ * Jedi (audit sécurité, RE binaire, malware, forensics, exploitation, fuzz,
+ * firmware, mobile, conteneurs). Liste de *critères* volontairement dynamique :
+ * on n'épingle aucun nom de skill, les nouveaux skills des sous-domaines
+ * retenus sont donc pris automatiquement au prochain import.
+ * Surchargeable via `--subdomains a,b,c` ou `--all`.
+ */
+export const DEFAULT_CYBER_SKILL_SUBDOMAINS: readonly string[] = [
+  'malware-analysis',
+  'digital-forensics',
+  'hardware-firmware-security',
+  'firmware-analysis',
+  'firmware-security',
+  'offensive-security',
+  'application-security',
+  'red-teaming',
+  'red-team',
+  'penetration-testing',
+  'endpoint-security',
+  'container-security',
+  'supply-chain-security',
+  'cryptography',
+  'mobile-security',
+  'purple-team',
+];
+
+export const CYBER_SKILLS_DEFAULT_REPO =
+  'https://github.com/Lil-grxpe/Anthropic-Cybersecurity-Skills.git';
+
+export interface CyberSkillFrontmatter {
+  name: string;
+  description: string;
+  subdomain: string;
+  tags: string[];
+  mitreAttack: string[];
+  nistCsf: string[];
+  license: string;
+  version: string;
+}
+
+export interface CyberSkillImportOptions {
+  /** Sous-domaines retenus (défaut : DEFAULT_CYBER_SKILL_SUBDOMAINS). */
+  subdomains?: string[];
+  /** Importer tous les sous-domaines (ignore le filtre). */
+  all?: boolean;
+  /** Expression régulière optionnelle filtrant nom + description + tags. */
+  match?: string;
+  /** Préfixe de provenance, ex. "<url>@<commit>" ou "anthropic-cybersecurity-skills@87435c9". */
+  sourcePrefix?: string;
+  /** Catégorie KB (défaut : "cyber-skill"). */
+  category?: string;
+  /** N'écrit rien : renvoie seulement la sélection. */
+  listOnly?: boolean;
+  /** Supprime les entrées skill-* qui ne font plus partie de la sélection (maj du dépôt). */
+  prune?: boolean;
+  /** Plafond de sécurité (défaut 2000). */
+  maxSkills?: number;
+}
+
+export interface CyberSkillImportResult {
+  scanned: number;
+  selected: number;
+  skippedBySubdomain: number;
+  skippedByMatch: number;
+  skippedUnparsed: number;
+  entries: number;
+  pruned: number;
+  subdomains: string[];
+  skills: Array<{ name: string; subdomain: string; entries: number }>;
+  unparsed: string[];
+}
+
+export interface CyberSkillCatalogItem {
+  name: string;
+  subdomain: string;
+  description: string;
+  tags: string[];
+  entries: number;
+  source: string;
+}
+
+export interface CyberSkillCatalogResult {
+  totalSkills: number;
+  matchedSkills: number;
+  subdomains: Array<{ subdomain: string; count: number }>;
+  skills: CyberSkillCatalogItem[];
+  truncated: boolean;
+  note: string;
+}
+
+function stripWrappingQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+      (trimmed.startsWith('"') && trimmed.endsWith('"')))
+  ) {
+    const inner = trimmed.slice(1, -1).trim();
+    return trimmed.startsWith("'") ? inner.replace(/''/g, "'") : inner.replace(/\\"/g, '"');
+  }
+  return trimmed;
+}
+
+/**
+ * Parseur minimal de frontmatter YAML (sans dépendance) gérant les scalaires
+ * simples, les scalaires multi-lignes (souvent entre quotes) et les listes
+ * `- item`, tel qu'utilisé par les SKILL.md du dépôt agentskills.io.
+ */
+export function parseSkillFrontmatter(frontmatterText: string): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  let currentKey: string | null = null;
+  let currentList: string[] | null = null;
+  let scalarLines: string[] = [];
+  let openQuote: "'" | '"' | null = null;
+
+  const flush = () => {
+    if (!currentKey) return;
+    if (currentList) out[currentKey] = currentList;
+    else out[currentKey] = scalarLines.join(' ').replace(/\s+/g, ' ').trim();
+    currentKey = null;
+    currentList = null;
+    scalarLines = [];
+    openQuote = null;
+  };
+
+  for (const rawLine of frontmatterText.split('\n')) {
+    const line = rawLine.replace(/\r$/, '');
+    const keyMatch = !/^\s/.test(line) ? line.match(/^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$/) : null;
+    if (keyMatch) {
+      flush();
+      currentKey = keyMatch[1];
+      const rest = keyMatch[2].trim();
+      if (!rest) {
+        currentList = [];
+      } else if (rest.startsWith("'") || rest.startsWith('"')) {
+        openQuote = rest[0] as "'" | '"';
+        scalarLines = [rest];
+        if (rest.length > 1 && rest.endsWith(openQuote)) openQuote = null;
+      } else {
+        scalarLines = [rest];
+      }
+      continue;
+    }
+    if (!currentKey) continue;
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('- ')) {
+      if (currentList !== null) {
+        currentList.push(trimmed.slice(2).trim());
+        continue;
+      }
+      // Un scalaire suivi d'une liste : on privilégie la liste (YAML compact).
+      currentList = [trimmed.slice(2).trim()];
+      scalarLines = [];
+      continue;
+    }
+    scalarLines.push(trimmed);
+    if (openQuote && trimmed.endsWith(openQuote)) openQuote = null;
+  }
+  flush();
+
+  for (const [key, value] of Object.entries(out)) {
+    if (Array.isArray(value)) out[key] = value.map(stripWrappingQuotes);
+    else out[key] = stripWrappingQuotes(value);
+  }
+  return out;
+}
+
+/** Sépare le frontmatter YAML du corps Markdown d'un SKILL.md. */
+export function parseCyberSkillDocument(raw: string): {
+  frontmatter: CyberSkillFrontmatter;
+  body: string;
+} {
+  const normalized = raw.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '');
+  let fmText = '';
+  let body = normalized;
+  if (normalized.startsWith('---\n')) {
+    const closeIdx = normalized.indexOf('\n---', 4);
+    if (closeIdx >= 0) {
+      fmText = normalized.slice(4, closeIdx);
+      const bodyStart = normalized.indexOf('\n', closeIdx + 4);
+      body = bodyStart >= 0 ? normalized.slice(bodyStart + 1) : '';
+    }
+  }
+  const fields = parseSkillFrontmatter(fmText);
+  const str = (key: string): string => (typeof fields[key] === 'string' ? (fields[key] as string) : '');
+  const arr = (key: string): string[] => (Array.isArray(fields[key]) ? (fields[key] as string[]) : []);
+  return {
+    frontmatter: {
+      name: str('name'),
+      description: str('description'),
+      subdomain: str('subdomain').toLowerCase(),
+      tags: arr('tags'),
+      mitreAttack: arr('mitre_attack'),
+      nistCsf: arr('nist_csf'),
+      license: str('license'),
+      version: str('version'),
+    },
+    body: body.trim(),
+  };
+}
+
 const CURATED_RE_KNOWLEDGE_SEED: Array<Omit<ReKnowledgeEntry, 'createdAt'>> = [
   {
     id: 'kb-stack-bof',
@@ -427,8 +630,14 @@ export class ReKnowledgeBase {
 
   search(params: { query: string; tags?: string[]; category?: string; limit?: number }): ReKnowledgeHit[] {
     const limit = Math.max(1, Math.min(params.limit ?? 4, 12));
-    const q = [params.query || '', ...(params.tags ?? [])].join(' ');
-    const ftsQuery = sanitizeFtsQuery(q);
+    // `tags` est désormais un VRAI filtre (ET logique, insensible à la casse),
+    // et non plus des mots-clés ajoutés en OR à la requête FTS : demander
+    // `tags: ["malware-analysis"]` restreint réellement le résultat.
+    const requiredTags = (params.tags ?? [])
+      .map((t) => String(t ?? '').trim().toLowerCase())
+      .filter(Boolean);
+    const ftsQuery = sanitizeFtsQuery(params.query || '');
+    const sqlLimit = requiredTags.length > 0 ? Math.min(1000, Math.max(limit * 20, 200)) : limit;
     let rows: Array<{
       id: string;
       title: string;
@@ -459,8 +668,8 @@ export class ReKnowledgeBase {
            ORDER BY score LIMIT ?`;
       rows = (
         params.category
-          ? this.db.prepare(sql).all(ftsQuery, params.category, limit)
-          : this.db.prepare(sql).all(ftsQuery, limit)
+          ? this.db.prepare(sql).all(ftsQuery, params.category, sqlLimit)
+          : this.db.prepare(sql).all(ftsQuery, sqlLimit)
       ) as typeof rows;
     }
 
@@ -469,15 +678,15 @@ export class ReKnowledgeBase {
         params.category
           ? this.db
               .prepare('SELECT id, title, category, tags_json, source, body, created_at FROM re_knowledge WHERE category = ? ORDER BY created_at DESC LIMIT ?')
-              .all(params.category, limit)
+              .all(params.category, sqlLimit)
           : this.db
               .prepare('SELECT id, title, category, tags_json, source, body, created_at FROM re_knowledge ORDER BY created_at DESC LIMIT ?')
-              .all(limit)
+              .all(sqlLimit)
       ) as Array<{ id: string; title: string; category: string; tags_json: string; source: string; body: string; created_at: string }>;
       rows = rawRows.map((r) => ({ ...r, snippet: r.body.slice(0, 220), score: 0 }));
     }
 
-    return rows.map((r) => {
+    const hits = rows.map((r) => {
       let tags: string[] = [];
       try {
         tags = JSON.parse(r.tags_json);
@@ -496,6 +705,97 @@ export class ReKnowledgeBase {
         score: Number(r.score || 0),
       };
     });
+    if (requiredTags.length === 0) return hits;
+    return hits
+      .filter((hit) => {
+        const lower = hit.tags.map((t) => String(t).toLowerCase());
+        return requiredTags.every((needle) => lower.includes(needle));
+      })
+      .slice(0, limit);
+  }
+
+  /**
+   * Catalogue des compétences cybersécurité indexées (métadonnées uniquement,
+   * sans le corps) : sert à lister/répartir les skills avant de choisir
+   * lesquels charger via search(category: "cyber-skill", tags: [...]).
+   */
+  listCyberSkills(opts: { subdomain?: string; query?: string; limit?: number } = {}): CyberSkillCatalogResult {
+    const rows = this.db
+      .prepare(
+        `SELECT id, title, tags_json, source, body FROM re_knowledge
+         WHERE category = 'cyber-skill' ORDER BY id`,
+      )
+      .all() as Array<{ id: string; title: string; tags_json: string; source: string; body: string }>;
+
+    const groups = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const baseId = row.id.split('#')[0];
+      const list = groups.get(baseId);
+      if (list) list.push(row);
+      else groups.set(baseId, [row]);
+    }
+
+    const items: CyberSkillCatalogItem[] = [];
+    for (const [baseId, group] of groups.entries()) {
+      const first = group[0];
+      if (!first) continue;
+      let tags: string[] = [];
+      try {
+        tags = JSON.parse(first.tags_json);
+      } catch {
+        tags = [];
+      }
+      const metaTags = new Set(['cyber-skill', 'agentskills.io']);
+      const firstNonMeta = tags.find(
+        (t) => !metaTags.has(t.toLowerCase()) && !/^apache-/.test(t.toLowerCase()),
+      );
+      // L'importeur place le sous-domaine en premier tag (avant tags MITRE/NIST).
+      const subdomain = firstNonMeta || 'unknown';
+      const name = baseId.startsWith('skill-') ? baseId.slice('skill-'.length) : baseId;
+      const firstBody = first.body || '';
+      const descMatch = firstBody.match(/^Quand l’utiliser\s*:\s*([\s\S]*?)(?:\n\n|$)/);
+      let description = (descMatch ? descMatch[1] : firstBody.split('\n')[0] || '').replace(/\s+/g, ' ').trim();
+      if (description.length > 160) description = `${description.slice(0, 157)}…`;
+      items.push({
+        name,
+        subdomain,
+        description,
+        tags: tags.filter((t) => !metaTags.has(t.toLowerCase())),
+        entries: group.length,
+        source: first.source,
+      });
+    }
+
+    const subdomains = Array.from(
+      items.reduce((acc, item) => {
+        acc.set(item.subdomain, (acc.get(item.subdomain) ?? 0) + 1);
+        return acc;
+      }, new Map<string, number>()),
+    )
+      .map(([subdomain, count]) => ({ subdomain, count }))
+      .sort((a, b) => b.count - a.count || a.subdomain.localeCompare(b.subdomain));
+
+    const wantedSub = (opts.subdomain || '').trim().toLowerCase();
+    const query = (opts.query || '').trim().toLowerCase();
+    let filtered = items;
+    if (wantedSub) filtered = filtered.filter((item) => item.subdomain.toLowerCase() === wantedSub);
+    if (query) {
+      filtered = filtered.filter((item) =>
+        `${item.name} ${item.description} ${item.tags.join(' ')}`.toLowerCase().includes(query),
+      );
+    }
+    filtered.sort((a, b) => a.subdomain.localeCompare(b.subdomain) || a.name.localeCompare(b.name));
+    const limit = Math.max(1, Math.min(opts.limit ?? 100, 300));
+    const skills = filtered.slice(0, limit);
+    return {
+      totalSkills: items.length,
+      matchedSkills: filtered.length,
+      subdomains,
+      skills,
+      truncated: filtered.length > skills.length,
+      note:
+        'Catalogue : métadonnées seules (aucun corps chargé). Utilisez jedi_knowledge(action: "search", category: "cyber-skill", tags: ["<sous-domaine>"], query: "…") pour lire le contenu.',
+    };
   }
 
   private importTextDocument(
@@ -723,6 +1023,220 @@ export class ReKnowledgeBase {
     };
     walk(resolved);
     return { files, entries };
+  }
+
+  /**
+   * Importe un dépôt de skills au format agentskills.io (dossier `skills/` ou
+   * dossier contenant `<skill>/SKILL.md`). La sélection se fait par
+   * sous-domaine et éventuellement par expression régulière : aucun nom de
+   * skill n'est figé, les ajouts/mises à jour du dépôt sont donc repris à
+   * chaque exécution. Les entrées sont des données de référence (catégorie
+   * "cyber-skill") : leurs scripts ne sont jamais exécutés par Jedi.
+   */
+  importCyberSkills(skillsDir: string, opts: CyberSkillImportOptions = {}): CyberSkillImportResult {
+    const resolvedDir = path.resolve(skillsDir);
+    if (!fs.existsSync(resolvedDir)) {
+      throw new Error(`Dossier de skills introuvable : ${resolvedDir}`);
+    }
+    const hasSkillChild = (dir: string): boolean => {
+      try {
+        return fs
+          .readdirSync(dir, { withFileTypes: true })
+          .some((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'SKILL.md')));
+      } catch {
+        return false;
+      }
+    };
+    let root = resolvedDir;
+    const nestedSkills = path.join(resolvedDir, 'skills');
+    if (!hasSkillChild(root) && fs.existsSync(nestedSkills) && hasSkillChild(nestedSkills)) {
+      root = nestedSkills;
+    }
+
+    const selectedSubdomains = (
+      opts.subdomains && opts.subdomains.length > 0 ? opts.subdomains : DEFAULT_CYBER_SKILL_SUBDOMAINS
+    )
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const subdomainSet = new Set(selectedSubdomains);
+    let matchRe: RegExp | null = null;
+    if (opts.match && opts.match.trim()) {
+      try {
+        matchRe = new RegExp(opts.match.trim(), 'i');
+      } catch {
+        throw new Error(`Expression régulière invalide pour --match : ${opts.match}`);
+      }
+    }
+    const category = (opts.category || 'cyber-skill').trim() || 'cyber-skill';
+    const sourcePrefix = (opts.sourcePrefix || 'anthropic-cybersecurity-skills').replace(/\/+$/, '');
+    const maxSkills = Math.max(1, Math.min(opts.maxSkills ?? 2000, 5000));
+
+    const dirNames = fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .sort();
+
+    let scanned = 0;
+    let skippedBySubdomain = 0;
+    let skippedByMatch = 0;
+    let skippedUnparsed = 0;
+    const unparsed: string[] = [];
+    const selectedDocs: Array<{
+      dirName: string;
+      frontmatter: CyberSkillFrontmatter;
+      body: string;
+    }> = [];
+
+    for (const dirName of dirNames) {
+      const skillPath = path.join(root, dirName, 'SKILL.md');
+      if (!fs.existsSync(skillPath)) continue;
+      scanned++;
+      let raw: string;
+      try {
+        raw = fs.readFileSync(skillPath, 'utf8');
+      } catch {
+        skippedUnparsed++;
+        unparsed.push(dirName);
+        continue;
+      }
+      const { frontmatter, body } = parseCyberSkillDocument(raw);
+      if (!frontmatter.name || body.length < 30) {
+        skippedUnparsed++;
+        unparsed.push(dirName);
+        continue;
+      }
+      if (!opts.all && !subdomainSet.has(frontmatter.subdomain)) {
+        skippedBySubdomain++;
+        continue;
+      }
+      if (matchRe) {
+        const haystack = [
+          frontmatter.name,
+          frontmatter.description,
+          frontmatter.subdomain,
+          ...frontmatter.tags,
+          ...frontmatter.mitreAttack,
+        ].join(' ');
+        if (!matchRe.test(haystack)) {
+          skippedByMatch++;
+          continue;
+        }
+      }
+      selectedDocs.push({ dirName, frontmatter, body });
+    }
+
+    const limited = selectedDocs.slice(0, maxSkills);
+    if (opts.listOnly) {
+      return {
+        scanned,
+        selected: limited.length,
+        skippedBySubdomain,
+        skippedByMatch,
+        skippedUnparsed,
+        entries: 0,
+        pruned: 0,
+        subdomains: opts.all ? ['*'] : selectedSubdomains,
+        skills: limited.map((d) => ({ name: d.frontmatter.name, subdomain: d.frontmatter.subdomain, entries: 0 })),
+        unparsed,
+      };
+    }
+
+    const importedIds = new Set<string>();
+    const skills: Array<{ name: string; subdomain: string; entries: number }> = [];
+    let totalEntries = 0;
+
+    // Transaction unique : sans elle, chaque upsert (2 INSERT) est un commit
+    // séparé et l'import de plusieurs centaines de skills prend plusieurs minutes.
+    let pruned = 0;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+    for (const doc of limited) {
+      const fm = doc.frontmatter;
+      const name = fm.name;
+      const idBase = `skill-${slugify(name)}`;
+      const tags = Array.from(
+        new Set(
+          [
+            fm.subdomain,
+            'cyber-skill',
+            'agentskills.io',
+            ...(fm.license ? [fm.license.toLowerCase()] : []),
+            ...fm.tags,
+            ...fm.mitreAttack,
+            ...fm.nistCsf,
+          ]
+            .map((t) => String(t).trim())
+            .filter(Boolean),
+        ),
+      ).slice(0, 48);
+      const source = `${sourcePrefix}:skills/${doc.dirName}/SKILL.md`;
+      const blocks = doc.body
+        .split(/\n(?=#{1,3}\s+)/)
+        .map((b) => b.trim())
+        .filter(Boolean);
+      let skillEntries = 0;
+
+      for (let bi = 0; bi < blocks.length; bi++) {
+        const blockLines = blocks[bi].split('\n');
+        const headingMatch = blockLines[0]?.match(/^#{1,3}\s+(.+)$/);
+        const heading = headingMatch ? headingMatch[1].replace(/\s+/g, ' ').trim() : '';
+        let body = (headingMatch ? blockLines.slice(1).join('\n') : blocks[bi]).trim();
+        if (bi === 0 && fm.description) {
+          body = `Quand l’utiliser : ${fm.description}\n\n${body}`;
+        }
+        if (body.length < 30) continue;
+        const baseTitle = heading ? `${name} — ${heading}` : name;
+        const chunks = chunkText(body, 4000);
+        for (let ci = 0; ci < chunks.length; ci++) {
+          const suffix = chunks.length > 1 ? ` (${ci + 1}/${chunks.length})` : '';
+          const title = `${baseTitle}${suffix}`.slice(0, 140);
+          const id = skillEntries === 0 ? idBase : `${idBase}#${skillEntries + 1}`;
+          this.upsertEntry({
+            id,
+            title,
+            category,
+            tags,
+            source,
+            body: chunks[ci].slice(0, 4000),
+          });
+          importedIds.add(id);
+          skillEntries++;
+        }
+      }
+      totalEntries += skillEntries;
+      skills.push({ name, subdomain: fm.subdomain, entries: skillEntries });
+    }
+
+    if (opts.prune) {
+      const rows = this.db
+        .prepare("SELECT id FROM re_knowledge WHERE id LIKE 'skill-%'")
+        .all() as Array<{ id: string }>;
+      for (const row of rows) {
+        if (importedIds.has(row.id)) continue;
+        this.db.prepare('DELETE FROM re_knowledge WHERE id = ?').run(row.id);
+        this.db.prepare('DELETE FROM re_knowledge_fts WHERE id = ?').run(row.id);
+        pruned++;
+      }
+    }
+    this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return {
+      scanned,
+      selected: limited.length,
+      skippedBySubdomain,
+      skippedByMatch,
+      skippedUnparsed,
+      entries: totalEntries,
+      pruned,
+      subdomains: opts.all ? ['*'] : selectedSubdomains,
+      skills,
+      unparsed,
+    };
   }
 
   count(): number {

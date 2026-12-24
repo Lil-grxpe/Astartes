@@ -1,6 +1,7 @@
 ---
 description: Triage rapide d'un binaire (protections, risques, outils disponibles)
 agent: jedi
+model: opencode/deepseek-v4.1-flash-free#high
 ---
 Charge le skill `jedi-re`, `METHODOLOGY.md` et le guide `playbooks/triage.md`.
 

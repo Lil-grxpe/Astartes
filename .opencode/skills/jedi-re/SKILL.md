@@ -8,7 +8,7 @@ compatibility: opencode
 
 Charge ce skill dès que l'utilisateur demande un triage de binaire, une analyse de protections, une décompilation ciblée, une surface d'attaque, une comparaison de deux versions, une campagne de fuzzing, un test différentiel, une analyse de crash ou un rapport Verdict.
 
-Vous pouvez aussi interroger les guides et leur historique de versions via `jedi_knowledge` (`action: "playbooks"`, `query: "..."`). La méthode complète de triage A/B/C est dans [METHODOLOGY.md](METHODOLOGY.md) (**v2.0.0**).
+Vous pouvez aussi interroger les guides et leur historique de versions via `jedi_knowledge` (`action: "playbooks"`, `query: "..."`). La méthode complète de triage A/B/C est dans [METHODOLOGY.md](METHODOLOGY.md) (**v2.0.2**).
 
 ## Catalogue des 9 guides détaillés (v2.0.0)
 
@@ -29,5 +29,5 @@ Vous pouvez aussi interroger les guides et leur historique de versions via `jedi
 1. **Isolation avant tout** : si `jedi_health` indique une isolation absente localement, privilégiez les workers Docker via `jedi_worker` au lieu d'exécuter une cible hors sandbox.
 2. **Méthode A/B/C et blocage RAG** : démarrez via `jedi_triage_session(start)` ; la passe A traite par lots de 5 points d'entrée max en conservant les vrais noms métier, sans accès au RAG ni au registre FP/FN avant `advance`.
 3. **Preuves vérifiées** : aucune faille n'est enregistrée via `jedi_save_report` sans `evidenceId` et extrait exact de sortie réelle.
-4. **Cible saine unifiée** : aucune cible n'est clôturée « saine » sans `sast_scan`, zones couvertes et 2–3 points sensibles à relire par un humain (`jedi_triage_session(close_clean)`).
+4. **Cible saine unifiée** : aucune cible n'est clôturée « saine » sans être sorti de la Passe A étape 1 (`trust_mapping`), au moins un constat journalisé (`log`), `sast_scan`, zones couvertes et 2–3 points sensibles à relire par un humain (`jedi_triage_session(close_clean)`).
 5. **Limites honnêtes** : signalez systématiquement tout outil absent (Ghidra, AFL++, gdb, z3, angr) ou cible non exécutable sur cet hôte.
