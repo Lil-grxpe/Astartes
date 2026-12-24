@@ -1,7 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { constants as fsConstants } from 'node:fs';
+import { constants as fsConstants, createReadStream, createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -29,6 +31,54 @@ function runExecFile(cmd, args, opts = {}) {
     maxBuffer,
     env: workerChildEnv(extraEnv),
   });
+}
+
+/**
+ * objdump en streaming ligne par ligne : execFile + maxBuffer tuait
+ * l'analyse sur les gros binaires (désassemblage de plusieurs dizaines de Mio).
+ */
+async function forEachObjdumpLine(binPath, onLine, timeoutMs = 120_000) {
+  const child = spawn('objdump', ['-d', '--demangle', binPath], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let buffer = '';
+  let stderrTail = '';
+  let lines = 0;
+  const MAX_LINES = 20_000_000;
+  const code = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`objdump timeout (${timeoutMs} ms)`));
+    }, timeoutMs);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      if (lines > MAX_LINES) {
+        child.kill('SIGKILL');
+        clearTimeout(timer);
+        reject(new Error('objdump: limite de lignes atteinte'));
+        return;
+      }
+      buffer += chunk;
+      let idx = buffer.indexOf('\n');
+      while (idx >= 0) {
+        onLine(buffer.slice(0, idx).replace(/\r$/, ''));
+        lines++;
+        buffer = buffer.slice(idx + 1);
+        idx = buffer.indexOf('\n');
+      }
+    });
+    child.stderr.on('data', (c) => {
+      stderrTail = (stderrTail + c.toString('utf8')).slice(-2000);
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (c) => {
+      clearTimeout(timer);
+      resolve(c ?? 1);
+    });
+  });
+  if (buffer) onLine(buffer.replace(/\r$/, ''));
+  if (code !== 0) throw new Error(`objdump exit ${code}: ${stderrTail}`);
 }
 
 async function probeBinary(cmd, args = ['--version']) {
@@ -138,6 +188,18 @@ export async function detectCapabilities() {
     }
   }
 
+  // Extraction statique PE : python3 + lzma (stdlib) suffisent ; 7z et
+  // osslsigncode sont des bonus journalisés dans les versions annoncées.
+  const lzmaProbe = await probeBinary('python3', ['-c', 'import lzma; print("lzma-ok")']);
+  if (lzmaProbe.ok) {
+    caps.push('pe_extract');
+    const sevenZip = await probeBinary('7z', ['--help']).catch(() => ({ ok: false, version: '' }));
+    const signcode = await probeBinary('osslsigncode', ['--version']).catch(() => ({ ok: false, version: '' }));
+    versions.pe_extract = `python3+lzma${sevenZip.ok ? '; 7z' : ''}${signcode.ok ? '; osslsigncode' : ''}`;
+    if (sevenZip.ok) versions['7z'] = sevenZip.version;
+    if (signcode.ok) versions.osslsigncode = signcode.version;
+  }
+
   // Check Playwright availability
   try {
     await import('playwright');
@@ -198,7 +260,22 @@ export async function detectCapabilities() {
   return { capabilities: caps, versions };
 }
 
-const MAX_ARTIFACT_BYTES = 128 * 1024 * 1024;
+function envMbToBytes(names, defaultMb) {
+  for (const name of names) {
+    const mb = Math.floor(Number(String(process.env[name] ?? '').trim()));
+    if (Number.isFinite(mb) && mb > 0) return Math.min(mb, 16_384) * 1024 * 1024;
+  }
+  return defaultMb * 1024 * 1024;
+}
+
+// Plafond unifié avec le plan de contrôle (JEDI_MAX_ARTIFACT_MB /
+// JEDI_MAX_UPLOAD_MB, défaut 1024 Mio). L'ancien plafond codé en dur de
+// 128 Mio rejetait les gros installeurs (ex. 171 Mio) côté worker alors même
+// que le dispatch et le téléversement serveur les acceptaient.
+const MAX_ARTIFACT_BYTES = envMbToBytes(
+  ['JEDI_WORKER_MAX_ARTIFACT_MB', 'JEDI_MAX_ARTIFACT_MB', 'JEDI_MAX_UPLOAD_MB'],
+  1024,
+);
 
 function exitCodeFromResult(res, fallbackOnError = 1) {
   if (!res) return fallbackOnError;
@@ -212,9 +289,12 @@ async function downloadArtifactToSandbox(controlUrl, token, artifactId, destPath
     throw new Error('Aucun artifactId binaire disponible pour téléchargement par le Worker.');
   }
   const url = `${controlUrl.replace(/\/$/, '')}/api/workers/artifacts/${encodeURIComponent(artifactId)}`;
+  const envTimeoutMs = Math.floor(Number(process.env.JEDI_ARTIFACT_DOWNLOAD_TIMEOUT_MS));
+  const timeoutMs =
+    Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? Math.min(envTimeoutMs, 1_800_000) : 600_000;
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
     throw new Error(`Téléchargement artefact HTTP ${res.status}`);
@@ -224,28 +304,66 @@ async function downloadArtifactToSandbox(controlUrl, token, artifactId, destPath
     await res.body?.cancel().catch(() => undefined);
     throw new Error(`Artefact trop volumineux (${declaredLen} o > ${MAX_ARTIFACT_BYTES} o).`);
   }
-  const chunks = [];
+  // Streaming disque : l'ancien chargement intégral en RAM (puis concat)
+  // doublait la mémoire sur les gros artefacts.
   let total = 0;
-  if (res.body) {
-    for await (const chunk of res.body) {
-      total += chunk.byteLength;
+  const counter = new Transform({
+    transform(chunk, _enc, cb) {
+      total += chunk.length;
       if (total > MAX_ARTIFACT_BYTES) {
+        cb(new Error(`Artefact dépasse la limite de ${MAX_ARTIFACT_BYTES} octets.`));
+        return;
+      }
+      cb(null, chunk);
+    },
+  });
+  try {
+    if (res.body) {
+      await pipeline(Readable.fromWeb(res.body), counter, createWriteStream(destPath));
+    } else {
+      const ab = Buffer.from(await res.arrayBuffer());
+      if (ab.length > MAX_ARTIFACT_BYTES) {
         throw new Error(`Artefact dépasse la limite de ${MAX_ARTIFACT_BYTES} octets.`);
       }
-      chunks.push(Buffer.from(chunk));
+      total = ab.length;
+      await fs.writeFile(destPath, ab);
     }
-  } else {
-    const ab = await res.arrayBuffer();
-    if (ab.byteLength > MAX_ARTIFACT_BYTES) {
-      throw new Error(`Artefact dépasse la limite de ${MAX_ARTIFACT_BYTES} octets.`);
-    }
-    total = ab.byteLength;
-    chunks.push(Buffer.from(ab));
+  } catch (err) {
+    await fs.rm(destPath, { force: true }).catch(() => undefined);
+    throw err;
   }
-  const buf = Buffer.concat(chunks, total);
-  await fs.writeFile(destPath, buf);
-  await fs.chmod(destPath, 0o555);
-  return buf.length;
+  await fs.chmod(destPath, 0o555).catch(() => undefined);
+  return total;
+}
+
+/** Restitue un fichier extrait (MSI carvé, artefact Wine…) au plan de contrôle. */
+async function uploadArtifactFromSandbox(controlUrl, token, filePath, fileName) {
+  const stat = await fs.stat(filePath);
+  if (stat.size > MAX_ARTIFACT_BYTES) {
+    throw new Error(`Restitution refusée : ${fileName} (${stat.size} o) dépasse ${MAX_ARTIFACT_BYTES} o.`);
+  }
+  const safeName =
+    String(fileName || path.basename(filePath)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 128) || 'extracted.bin';
+  const url = `${controlUrl.replace(/\/$/, '')}/api/workers/artifacts/upload`;
+  const envTimeoutMs = Math.floor(Number(process.env.JEDI_ARTIFACT_DOWNLOAD_TIMEOUT_MS));
+  const timeoutMs =
+    Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? Math.min(envTimeoutMs, 1_800_000) : 600_000;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/octet-stream',
+      'x-jedi-filename': safeName,
+    },
+    body: createReadStream(filePath),
+    duplex: 'half',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || typeof data.artifactId !== 'string') {
+    throw new Error(`Restitution worker HTTP ${res.status} : ${data.error || 'réponse invalide'}`);
+  }
+  return data;
 }
 
 async function runToolchainJob(jobDir, job, payload) {
@@ -470,7 +588,14 @@ async function runGhidraJob(jobDir, job, payload, controlUrl, token) {
   const ghidraBin = process.env.GHIDRA_HEADLESS_BIN || path.join(process.env.GHIDRA_HOME || '/opt/ghidra', 'support', 'analyzeHeadless');
   const outJsonPath = safeJoin(jobDir, 'decompiled.json');
   const renameSpec = String(payload.renameSpec || payload.renames || '').trim().slice(0, 1000);
-  const timeoutMs = Math.max(30_000, Math.min(600_000, Number(process.env.JEDI_GHIDRA_TIMEOUT_MS) || 180_000));
+  const envTimeoutMs = Math.floor(Number(process.env.JEDI_GHIDRA_TIMEOUT_MS));
+  const timeoutMs = Math.max(
+    30_000,
+    Math.min(1_800_000, Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? envTimeoutMs : 600_000),
+  );
+  const envBufferMb = Math.floor(Number(process.env.JEDI_GHIDRA_MAX_BUFFER_MB));
+  const ghidraMaxBuffer =
+    (Number.isFinite(envBufferMb) && envBufferMb > 0 ? Math.min(envBufferMb, 1024) : 64) * 1024 * 1024;
 
   const ghidraArgs = ghidraCacheHit
     ? [
@@ -505,7 +630,7 @@ async function runGhidraJob(jobDir, job, payload, controlUrl, token) {
     cwd: jobDir,
     env: workerChildEnv(),
     timeout: timeoutMs,
-    maxBuffer: 8 * 1024 * 1024,
+    maxBuffer: ghidraMaxBuffer,
   }).catch((e) => e);
 
   let decompiledFunctions = [];
@@ -1288,26 +1413,236 @@ async function runKernelAnalysisJob(jobDir, job, payload, controlUrl, token) {
   };
 }
 
+async function listFilesRecursive(root, maxFiles = 500) {
+  const out = [];
+  async function walk(dir) {
+    if (out.length >= maxFiles) return;
+    let entries = [];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (out.length >= maxFiles) return;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full);
+      } else if (entry.isFile()) {
+        const st = await fs.stat(full).catch(() => null);
+        if (st) out.push({ path: full, relative: path.relative(root, full), size: st.size });
+      }
+    }
+  }
+  await walk(root);
+  return out;
+}
+
 async function runWinePeJob(jobDir, payload, controlUrl, token) {
   const start = Date.now();
   const pePath = safeJoin(jobDir, payload.fileName || 'target.exe');
   await downloadArtifactToSandbox(controlUrl, token, payload.artifactId, pePath);
-  const winePrefix = path.join(jobDir, 'wineprefix');
-  await fs.mkdir(winePrefix, { recursive: true });
 
-  const res = await execFileAsync('wine', [pePath], {
+  // Architecture du PE pour choisir le préfixe/runner (win32 exige wine32).
+  let peMachine = 0;
+  try {
+    const fh = await fs.open(pePath, 'r');
+    try {
+      const b = Buffer.alloc(4096);
+      await fh.read(b, 0, 4096, 0);
+      if (b.length >= 0x40) {
+        const peOff = b.readUInt32LE(0x3c);
+        if (peOff + 6 <= b.length) peMachine = b.readUInt16LE(peOff + 4);
+      }
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    peMachine = 0;
+  }
+  const is32 = peMachine === 0x14c;
+  const winePrefix = path.join(jobDir, is32 ? 'wineprefix32' : 'wineprefix');
+  await fs.mkdir(winePrefix, { recursive: true });
+  const wineEnv = (extra = {}) =>
+    workerChildEnv({ WINEPREFIX: winePrefix, WINEDEBUG: '-all', WINEARCH: is32 ? 'win32' : 'win64', ...extra });
+
+  const envTimeoutMs = Math.floor(Number(process.env.JEDI_WINE_TIMEOUT_MS));
+  const defaultTimeoutMs =
+    Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? Math.min(envTimeoutMs, 900_000) : 120_000;
+  const payloadTimeoutMs = Math.floor(Number(payload.timeoutMs));
+  const timeoutMs =
+    Number.isFinite(payloadTimeoutMs) && payloadTimeoutMs > 0
+      ? Math.max(10_000, Math.min(payloadTimeoutMs, 900_000))
+      : defaultTimeoutMs;
+  const wineArgs = Array.isArray(payload.args)
+    ? payload.args.filter((a) => typeof a === 'string').map((a) => a.slice(0, 256)).slice(0, 16)
+    : [];
+
+  // Capture des fichiers déposés hors préfixe/jobDir : les bootstrappers
+  // (Advanced Installer, etc.) extraient dans %TEMP% qui, sous Wine, pointe
+  // souvent sur /tmp/<id> (ex. /tmp/231D15D/3CXPhoneSystem_mod.msi). On
+  // photographie les dossiers temporaires avant/après pour les restituer.
+  const watchedTmpDirs = [os.tmpdir(), '/var/tmp'];
+  const tmpSnapshot = new Map();
+  for (const dir of watchedTmpDirs) {
+    try {
+      tmpSnapshot.set(dir, new Set(await fs.readdir(dir)));
+    } catch {
+      tmpSnapshot.set(dir, new Set());
+    }
+  }
+
+  // wineboot : la création du préfixe prend souvent >12 s à elle seule
+  // (l'ancien timeout fixe de 12 s tuait le job avant tout effet utile).
+  const boot = await execFileAsync('wineboot', ['-i'], {
     cwd: jobDir,
-    env: workerChildEnv({ WINEPREFIX: winePrefix, WINEDEBUG: '-all' }),
-    timeout: 12_000,
+    env: wineEnv(),
+    timeout: Math.min(timeoutMs, 180_000),
     maxBuffer: 4 * 1024 * 1024,
   }).catch((e) => e);
+  void boot;
 
+  const wineCmd = 'wine';
+  // Les installeurs Windows sont des applications GUI : sans serveur X, Wine
+  // échoue immédiatement (nodrv_CreateWindow). Xvfb fournit un affichage
+  // virtuel headless quand DISPLAY est absent et que xvfb-run est installé.
+  const hasDisplay = Boolean(String(process.env.DISPLAY || '').trim());
+  let xvfbRun = null;
+  if (!hasDisplay) {
+    const [xvfbRunProbe, xvfbProbe] = await Promise.all([
+      probeBinary('xvfb-run', ['--help']),
+      probeBinary('Xvfb', ['-help']),
+    ]);
+    if (xvfbRunProbe.ok && xvfbProbe.ok) xvfbRun = 'xvfb-run';
+  }
+  const runCmd = xvfbRun || wineCmd;
+  const runArgs = xvfbRun
+    ? ['-a', '-s', '-screen 0 1280x800x24', wineCmd, pePath, ...wineArgs]
+    : [pePath, ...wineArgs];
+  const res = await execFileAsync(runCmd, runArgs, {
+    cwd: jobDir,
+    env: wineEnv(),
+    timeout: timeoutMs,
+    maxBuffer: 16 * 1024 * 1024,
+  }).catch((e) => e);
   const exitCode = exitCodeFromResult(res, 1);
+  const timedOut = Boolean(res?.killed || /timed out/i.test(String(res?.message || '')));
+
+  // Inventaire du préfixe et des fichiers lâchés dans le jobDir : le stub
+  // d'installeur extrait typiquement le MSI dans %TEMP% avant de le lancer.
+  // Les fichiers système livrés par Wine (drive_c/windows, Program Files…)
+  // sont exclus sauf les dossiers Temp / AppData / Users.
+  const isWineBuiltin = (relPath) => {
+    const norm = relPath.replace(/\\/g, '/').toLowerCase();
+    // Dossiers où un installeur dépose ses fichiers temporaires : toujours gardés.
+    if (/(^|\/)temp\//.test(norm) || norm.includes('appdata')) return false;
+    // Tout le reste de drive_c/windows (system32, winsxs, inf, hh.exe, winhlp32…),
+    // Program Files, ProgramData, registres et dosdevices sont livrés par Wine.
+    if (norm.startsWith('drive_c/windows/')) return true;
+    if (norm.startsWith('drive_c/program files')) return true;
+    if (norm.startsWith('drive_c/programdata')) return true;
+    if (norm.startsWith('dosdevices/')) return true;
+    if (norm === '.update-timestamp' || norm === 'wineserver' || norm === '.wine') return true;
+    if (/\.(reg|pf)$/.test(norm)) return true;
+    return false;
+  };
+  const inputName = path.basename(pePath);
+  const candidates = [];
+  const seenPaths = new Set();
+  for (const root of [winePrefix, jobDir]) {
+    const files = await listFilesRecursive(root, 2000);
+    for (const f of files) {
+      if (seenPaths.has(f.path)) continue;
+      seenPaths.add(f.path);
+      if (isWineBuiltin(f.relative)) continue;
+      if (f.relative === inputName) continue;
+      candidates.push({ ...f, region: root === winePrefix ? 'prefix' : 'jobdir' });
+    }
+  }
+  // Nouveaux fichiers/dossiers apparus dans les dossiers temporaires pendant l'exécution.
+  const newTmpEntries = [];
+  for (const dir of watchedTmpDirs) {
+    let names = [];
+    try {
+      names = await fs.readdir(dir);
+    } catch {
+      continue;
+    }
+    const before = tmpSnapshot.get(dir) || new Set();
+    for (const name of names) {
+      if (before.has(name)) continue;
+      if (name.startsWith('jedi-s2-job-')) continue; // autre job éventuel du worker
+      newTmpEntries.push(path.join(dir, name));
+    }
+  }
+  for (const entry of newTmpEntries) {
+    if (seenPaths.has(entry)) continue;
+    const st = await fs.stat(entry).catch(() => null);
+    if (!st) continue;
+    const relBase = path.join(path.basename(path.dirname(entry)), path.basename(entry));
+    if (st.isFile()) {
+      seenPaths.add(entry);
+      candidates.push({ path: entry, relative: relBase, size: st.size, region: 'temp' });
+      continue;
+    }
+    const files = await listFilesRecursive(entry, 2000);
+    for (const f of files) {
+      if (seenPaths.has(f.path)) continue;
+      seenPaths.add(f.path);
+      candidates.push({ ...f, relative: path.join(relBase, f.relative), region: 'temp' });
+    }
+  }
+
+  const extPriority = new Map([
+    ['.msi', 0], ['.msp', 0], ['.cab', 0], ['.msm', 1],
+    ['.zip', 1], ['.7z', 1], ['.exe', 2], ['.dll', 2],
+    ['.inid', 3], ['.ini', 3], ['.xml', 3], ['.json', 3], ['.log', 4],
+  ]);
+  const priorityOf = (relPath) => extPriority.get(path.extname(relPath).toLowerCase()) ?? 99;
+  const toUpload = candidates
+    .filter((f) => priorityOf(f.relative) !== 99 && f.size > 0)
+    .sort((a, b) => priorityOf(a.relative) - priorityOf(b.relative) || b.size - a.size)
+    .slice(0, 30);
+  const extractedArtifacts = [];
+  let uploadedBytes = 0;
+  for (const f of toUpload) {
+    if (uploadedBytes + f.size > MAX_ARTIFACT_BYTES) continue;
+    try {
+      const up = await uploadArtifactFromSandbox(controlUrl, token, f.path, path.basename(f.relative));
+      uploadedBytes += f.size;
+      extractedArtifacts.push({
+        fileName: up.fileName,
+        artifactId: up.artifactId,
+        sizeBytes: up.sizeBytes,
+        sha256: up.sha256,
+        sourcePathInPrefix: f.relative,
+        region: f.region,
+      });
+    } catch {
+      // Restitution best-effort : l'inventaire ci-dessous reste la preuve.
+    }
+  }
+  // Nettoyage des dossiers temporaires créés par l'installeur (tmpfs borné).
+  for (const entry of newTmpEntries) {
+    await fs.rm(entry, { recursive: true, force: true }).catch(() => undefined);
+  }
+
   return {
-    summary: `Exécution Windows PE sous Wine terminée (code ${exitCode}).`,
+    summary:
+      `Wine PE terminé (code ${exitCode}${timedOut ? ', timeout atteint' : ''}${xvfbRun ? ' via Xvfb' : ''}) : `
+      + `${candidates.length} fichier(s) non-système (préfixe/jobDir/temp), ${extractedArtifacts.length} restitué(s) au plan de contrôle.`,
     exitCode,
     durationMs: Date.now() - start,
-    executedTools: ['wine'],
+    executedTools: xvfbRun ? ['wineboot', 'xvfb-run', wineCmd] : ['wineboot', wineCmd],
+    wine: {
+      machine: peMachine ? peMachine.toString(16) : 'inconnue',
+      timeoutMs,
+      args: wineArgs,
+      xvfb: Boolean(xvfbRun),
+      newTmpEntries: newTmpEntries.map((e) => path.relative('/', e)),
+    },
+    prefixInventory: candidates.slice(0, 200).map((f) => ({ path: f.relative, size: f.size, region: f.region })),
+    extractedArtifacts,
     testResults: [
       {
         id: 'S2-WINE-01',
@@ -1317,11 +1652,84 @@ async function runWinePeJob(jobDir, payload, controlUrl, token) {
         durationMs: Date.now() - start,
         stdout: String(res.stdout || '').slice(0, 3000),
         stderr: String(res.stderr || '').slice(0, 2000),
-        errorMessage: exitCode === 0 ? undefined : `Wine exit code ${exitCode}`,
+        errorMessage: exitCode === 0 ? undefined : timedOut ? `Wine timeout après ${timeoutMs} ms` : `Wine exit code ${exitCode}`,
       },
     ],
     stdout: String(res.stdout || '').slice(0, 4000),
     stderr: String(res.stderr || '').slice(0, 2000),
+  };
+}
+
+async function runPeExtractJob(jobDir, payload, controlUrl, token) {
+  const start = Date.now();
+  const binPath = safeJoin(jobDir, payload.fileName || 'target.exe');
+  await downloadArtifactToSandbox(controlUrl, token, payload.artifactId, binPath);
+  const outDir = path.join(jobDir, 'pe_extract_out');
+  await fs.mkdir(outDir, { recursive: true });
+  const reportPath = path.join(jobDir, 'pe_extract_report.json');
+  const scriptPath = path.join(__dirname, 'pe_extract.py');
+  const envTimeoutMs = Math.floor(Number(process.env.JEDI_PE_EXTRACT_TIMEOUT_MS));
+  const defaultTimeoutMs =
+    Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? Math.min(envTimeoutMs, 900_000) : 300_000;
+  const payloadTimeoutMs = Math.floor(Number(payload.timeoutMs));
+  const timeoutMs =
+    Number.isFinite(payloadTimeoutMs) && payloadTimeoutMs > 0
+      ? Math.max(30_000, Math.min(payloadTimeoutMs, 900_000))
+      : defaultTimeoutMs;
+  const maxExtractMb = Math.max(
+    1,
+    Math.min(16_384, Math.floor(Number(process.env.JEDI_PE_EXTRACT_MAX_MB)) || 1024),
+  );
+
+  const res = await execFileAsync(
+    'python3',
+    [scriptPath, binPath, outDir, reportPath, String(maxExtractMb)],
+    { cwd: jobDir, env: workerChildEnv(), timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+  ).catch((e) => e);
+
+  let report = null;
+  try {
+    report = JSON.parse(await fs.readFile(reportPath, 'utf8'));
+  } catch {
+    report = null;
+  }
+  const extractedArtifacts = [];
+  if (report && Array.isArray(report.extracted)) {
+    const toUpload = report.extracted
+      .filter((item) => item && item.path && item.name)
+      .sort((a, b) => Number(b.size || 0) - Number(a.size || 0))
+      .slice(0, 30);
+    for (const item of toUpload) {
+      try {
+        const up = await uploadArtifactFromSandbox(controlUrl, token, item.path, item.name);
+        extractedArtifacts.push({
+          fileName: up.fileName,
+          artifactId: up.artifactId,
+          sizeBytes: up.sizeBytes,
+          sha256: up.sha256,
+          kind: item.kind,
+          method: item.method,
+          offset: item.offset,
+        });
+      } catch {
+        // Restitution best-effort : le rapport brut reste joint ci-dessous.
+      }
+    }
+  }
+  const exitCode = report ? 0 : exitCodeFromResult(res, 1);
+  const attempts = report?.attempts ?? [];
+  const okAttempts = attempts.filter((a) => a.result === 'ok').length;
+  return {
+    summary: report
+      ? `Extraction PE statique : ${extractedArtifacts.length} artefact(s) restitué(s), ${okAttempts}/${attempts.length} tentatives réussies, Authenticode ${report.authenticode?.present ? 'présent (voir détail)' : 'absent/non vérifié'}.`
+      : 'Extraction PE statique sans rapport (le script python a échoué).',
+    exitCode,
+    durationMs: Date.now() - start,
+    executedTools: ['python3 pe_extract.py'],
+    peExtract: report,
+    extractedArtifacts,
+    stdout: String(res.stdout || '').slice(0, 2000),
+    stderr: String(res.stderr || res.message || '').slice(-2000),
   };
 }
 
@@ -1619,16 +2027,15 @@ async function runAflFuzzJob(jobDir, payload, controlUrl, token) {
 }
 
 async function extractObjdumpFunctionsMap(binPath) {
-  const res = await runExecFile('objdump', ['-d', '--demangle', binPath], { timeout: 20_000, maxBuffer: 16 * 1024 * 1024 });
   const fns = new Map();
   let cur = '';
   let lines = [];
   const flush = () => { if (cur && lines.length) fns.set(cur, lines.join('\n')); };
-  for (const line of res.stdout.split(/\r?\n/)) {
+  await forEachObjdumpLine(binPath, (line) => {
     const m = line.match(/^[0-9a-fA-F]+\s+<([^>]+)>:\s*$/);
-    if (m) { flush(); cur = m[1].split('@')[0]; lines = []; continue; }
+    if (m) { flush(); cur = m[1].split('@')[0]; lines = []; return; }
     if (cur && line.trim()) lines.push(line.replace(/^\s*[0-9a-f]+:\s*(?:[0-9a-f]{2}\s+)+/, '').replace(/#.*$/, '').trim());
-  }
+  });
   flush();
   return fns;
 }
@@ -1656,15 +2063,14 @@ async function runXrefSurfaceJob(jobDir, payload, controlUrl, token) {
   }
 
   if (callees.size === 0) {
-    const res = await runExecFile('objdump', ['-d', '--demangle', binPath], { timeout: 20_000, maxBuffer: 16 * 1024 * 1024 });
     let cur = '';
-    for (const line of res.stdout.split(/\r?\n/)) {
+    await forEachObjdumpLine(binPath, (line) => {
       const m = line.match(/^[0-9a-fA-F]+\s+<([^>]+)>:\s*$/);
-      if (m) { cur = m[1].split('@')[0]; if (!callees.has(cur)) callees.set(cur, []); continue; }
-      if (!cur) continue;
+      if (m) { cur = m[1].split('@')[0]; if (!callees.has(cur)) callees.set(cur, []); return; }
+      if (!cur) return;
       const cm = line.match(/\b(?:callq?|bl|jal)\s+[0-9a-fA-Fx]+\s+<([^>]+)>/);
       if (cm) { const cal = cm[1].split('@')[0]; if (cal !== cur && !callees.get(cur).includes(cal)) callees.get(cur).push(cal); }
-    }
+    });
   }
 
   const paths = [];
@@ -1807,6 +2213,8 @@ export async function executeWorkerJob(job, executionPayload, options = {}) {
         return await runKernelAnalysisJob(jobDir, job, executionPayload, controlUrl, token);
       case 'wine_pe':
         return await runWinePeJob(jobDir, executionPayload, controlUrl, token);
+      case 'pe_extract':
+        return await runPeExtractJob(jobDir, executionPayload, controlUrl, token);
       case 'android_apk':
         return await runAndroidApkJob(jobDir, executionPayload, controlUrl, token);
       case 'playwright_crawl':

@@ -24,10 +24,20 @@ if [[ -f .env ]]; then
   bind_port="$(awk -F= '$1=="JEDI_PORT" {print substr($0,index($0,"=")+1)}' .env)"
   api_token="$(awk -F= '$1=="JEDI_API_TOKEN" {print substr($0,index($0,"=")+1)}' .env)"
   pwn_native="$(awk -F= '$1=="JEDI_PWN_NATIVE_EXEC" {print substr($0,index($0,"=")+1)}' .env)"
+  wine_pe="$(awk -F= '$1=="JEDI_WINE_PE_EXEC" {print substr($0,index($0,"=")+1)}' .env)"
+  ghidra_timeout="$(awk -F= '$1=="JEDI_GHIDRA_TIMEOUT_MS" {print substr($0,index($0,"=")+1)}' .env)"
+  max_artifact="$(awk -F= '$1=="JEDI_MAX_ARTIFACT_MB" {print substr($0,index($0,"=")+1)}' .env)"
   allowed_remote="$(awk -F= '$1=="JEDI_ALLOWED_REMOTE_HOSTS" {print substr($0,index($0,"=")+1)}' .env)"
   echo "Configured bind: ${bind_addr:-127.0.0.1}:${bind_port:-3000}"
   echo "API token: $([[ -n "$api_token" ]] && echo 'configured' || echo 'unset')"
   echo "Pwn native exec (isolated worker): ${pwn_native:-false}"
+  if [[ -z "$wine_pe" ]]; then
+    echo "Wine PE exec: ${pwn_native:-false} (repli JEDI_PWN_NATIVE_EXEC)"
+  else
+    echo "Wine PE exec: $wine_pe"
+  fi
+  echo "Ghidra timeout: ${ghidra_timeout:-600000} ms"
+  echo "Max artifact: ${max_artifact:-1024} Mio (JEDI_MAX_UPLOAD_MB si défini)"
   echo "Remote replay allowlist: $([[ -n "$allowed_remote" ]] && echo 'configured' || echo 'loopback_only')"
 fi
 

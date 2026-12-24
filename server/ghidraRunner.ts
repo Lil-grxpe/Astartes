@@ -118,7 +118,16 @@ export async function runGhidraAnalysis(params: {
 
   const targetFn = (params.targetFunction || '').trim();
   const renameSpec = (params.renameSpec || '').trim();
-  const timeoutMs = Math.max(20_000, Math.min(params.timeoutMs ?? 180_000, 600_000));
+  // Défaut 600 s (JEDI_GHIDRA_TIMEOUT_MS) : l'ancien défaut de 180 s tuait
+  // l'analyse initiale d'un gros PE avant la première sortie JSON.
+  const envTimeoutMs = Math.floor(Number(process.env.JEDI_GHIDRA_TIMEOUT_MS));
+  const defaultTimeoutMs = Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? envTimeoutMs : 600_000;
+  const timeoutMs = Math.max(20_000, Math.min(params.timeoutMs ?? defaultTimeoutMs, 1_800_000));
+  // analyzeHeadless est verbeux sur les gros binaires : un maxBuffer trop
+  // petit (8 Mio) tuait le processus avant l'écriture du JSON de sortie.
+  const envBufferMb = Math.floor(Number(process.env.JEDI_GHIDRA_MAX_BUFFER_MB));
+  const maxBuffer =
+    (Number.isFinite(envBufferMb) && envBufferMb > 0 ? Math.min(envBufferMb, 1024) : 64) * 1024 * 1024;
   const ghidraArgs = cacheHit
     ? [
         projDir,
@@ -154,7 +163,7 @@ export async function runGhidraAnalysis(params: {
     const res = await execFileAsync(ghidraBin, ghidraArgs, {
       cwd: projDir,
       timeout: timeoutMs,
-      maxBuffer: 8 * 1024 * 1024,
+      maxBuffer,
       env: { ...process.env, JAVA_TOOL_OPTIONS: process.env.JAVA_TOOL_OPTIONS || '-Xmx2g' },
     });
     stdout = res.stdout;

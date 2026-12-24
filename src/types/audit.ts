@@ -498,6 +498,7 @@ export type WorkerCapabilityId =
   | 'firecrawl'
   | 'wine'
   | 'android_jvm'
+  | 'pe_extract'
   | 'tool_install';
 
 export interface WorkerNodeRecord {
@@ -527,6 +528,7 @@ export type WorkerJobKind =
   | 'xref_surface'
   | 'diff_binaries'
   | 'differential_test'
+  | 'pe_extract'
   | 'tool_install';
 
 export type WorkerJobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';

@@ -155,18 +155,52 @@ public class DecompileAll extends GhidraScript {
         DecompInterface ifc = new DecompInterface();
         ifc.openProgram(currentProgram);
 
+        // Target may name an imported API (e.g. "CreateNamedPipeW"): there is
+        // no decompilable function with that name, so resolve its callers via
+        // references to the import thunk instead.
+        Set<Address> targetImportAddrs = new LinkedHashSet<>();
+        if (!targetFn.isEmpty()) {
+            try {
+                for (Symbol sym : currentProgram.getSymbolTable().getSymbols(targetFn)) {
+                    if (sym != null) targetImportAddrs.add(sym.getAddress());
+                }
+            } catch (Exception ignored) {
+                // fall through to name matching below
+            }
+        }
+
         List<Function> ordered = new ArrayList<>();
         List<Function> matchedTarget = new ArrayList<>();
+        Set<Address> matchedEntries = new LinkedHashSet<>();
         FunctionIterator it = currentProgram.getFunctionManager().getFunctions(true);
+        long scanned = 0;
         while (it.hasNext() && !monitor.isCancelled()) {
             Function fn = it.next();
+            scanned++;
             if (fn.isExternal() || fn.isThunk()) continue;
             if (!targetFn.isEmpty() && (fn.getName().contains(targetFn) || fn.getEntryPoint().toString().equalsIgnoreCase(targetFn.replace("0x", "")))) {
-                matchedTarget.add(fn);
+                if (matchedEntries.add(fn.getEntryPoint())) matchedTarget.add(fn);
             } else {
                 ordered.add(fn);
             }
-            if (ordered.size() >= 80 && matchedTarget.size() >= 8) break;
+            // Bugfix: the previous condition required >=8 matched targets even
+            // when no target was given, so the whole function table (potentially
+            // hundreds of thousands of entries) was collected before emitting.
+            if (ordered.size() >= 80 && (targetFn.isEmpty() || !matchedTarget.isEmpty())) break;
+            if (scanned > 50000) break;
+        }
+        if (!targetFn.isEmpty() && !targetImportAddrs.isEmpty()) {
+            for (Address imp : targetImportAddrs) {
+                if (monitor.isCancelled() || matchedTarget.size() >= 8) break;
+                ReferenceIterator refs = currentProgram.getReferenceManager().getReferencesTo(imp);
+                while (refs.hasNext() && matchedTarget.size() < 8 && !monitor.isCancelled()) {
+                    Reference ref = refs.next();
+                    if (ref == null) continue;
+                    Function caller = currentProgram.getFunctionManager().getFunctionContaining(ref.getFromAddress());
+                    if (caller == null || caller.isExternal() || caller.isThunk()) continue;
+                    if (matchedEntries.add(caller.getEntryPoint())) matchedTarget.add(caller);
+                }
+            }
         }
         // Incremental query: when a specific function is requested and found, only
         // decompile matching functions (keeps latency low on cached projects).

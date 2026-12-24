@@ -168,6 +168,12 @@ export function recommendWorkerJobsForAudit(
 
     if (elfType === 'PE_EXE' || elfType === 'PE_DLL') {
       specs.push({
+        kind: 'pe_extract',
+        label: 'Extraction statique PE (overlay, LZMA, Authenticode)',
+        reason: 'Carve l’overlay et les payloads embarqués (installeur/MSI compressé), scanne les signatures et vérifie Authenticode sans exécuter le PE.',
+        requiredCapabilities: ['pe_extract'],
+      });
+      specs.push({
         kind: 'wine_pe',
         label: 'Exécution Windows PE sous Wine',
         reason: 'Exécute le binaire Windows dans un préfixe Wine isolé pour observer le comportement Win32 réel.',

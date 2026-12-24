@@ -12,6 +12,9 @@ services:
       PORT: 3000
       JEDI_STORE_DIR: /var/lib/jedi
       JEDI_PWN_NATIVE_EXEC: "${JEDI_PWN_NATIVE_EXEC:-false}"
+      JEDI_WINE_PE_EXEC: "${JEDI_WINE_PE_EXEC:-}"
+      JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
+      JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
       JEDI_ALLOWED_REMOTE_HOSTS: "${JEDI_ALLOWED_REMOTE_HOSTS:-}"
     ports:
       - "${JEDI_BIND_ADDR:-127.0.0.1}:${JEDI_PORT:-3000}:3000"
@@ -42,6 +45,10 @@ services:
       JEDI_WORKER_NAME: ${JEDI_WORKER_NAME:-jedi-heavy-worker-docker}
       FIRECRAWL_API_URL: http://firecrawl:3002
       GHIDRA_HOME: /opt/ghidra
+      JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
+      JEDI_WINE_TIMEOUT_MS: "${JEDI_WINE_TIMEOUT_MS:-120000}"
+      JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
+      JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
     depends_on:
       jedi-control:
         condition: service_healthy
@@ -74,6 +81,9 @@ services:
       JEDI_WORKER_NAME: ${JEDI_PWN_WORKER_NAME:-jedi-pwn-worker-docker}
       JEDI_QEMU_TIMEOUT_MS: ${JEDI_QEMU_TIMEOUT_MS:-15000}
       GHIDRA_HOME: /opt/ghidra
+      JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
+      JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
+      JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
     depends_on:
       jedi-control:
         condition: service_healthy

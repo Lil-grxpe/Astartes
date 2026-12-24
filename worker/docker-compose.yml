@@ -28,6 +28,11 @@ services:
       FIRECRAWL_API_URL: http://127.0.0.1:3002
       GHIDRA_HOME: /opt/ghidra
       JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
+      JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
+      JEDI_GHIDRA_MAX_BUFFER_MB: "${JEDI_GHIDRA_MAX_BUFFER_MB:-64}"
+      JEDI_WINE_TIMEOUT_MS: "${JEDI_WINE_TIMEOUT_MS:-120000}"
+      JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
+      JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
       JEDI_ALLOW_WORKER_TOOL_INSTALL: "${JEDI_ALLOW_WORKER_TOOL_INSTALL:-1}"
       JEDI_TOOLS_DIR: /home/jedi/tools
     depends_on:
@@ -42,7 +47,8 @@ services:
     volumes:
       - jedi-worker-tools:/home/jedi/tools
     tmpfs:
-      - /tmp:rw,nosuid,nodev,exec,size=1g
+      # Préfixe Wine (~580 Mo) + artefact 171 Mo + extraction (~590 Mo) + 7z : 1g/2g saturaient.
+      - /tmp:rw,nosuid,nodev,exec,size=3g
 
   # Pwn / Kernel Worker lourd (profil `pwn`, démarrage explicite : --profile pwn)
   # En réseau hôte comme le reste de la pile sur cette machine.
@@ -66,6 +72,11 @@ services:
       JEDI_QEMU_TIMEOUT_MS: ${JEDI_QEMU_TIMEOUT_MS:-15000}
       GHIDRA_HOME: /opt/ghidra
       JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
+      JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
+      JEDI_GHIDRA_MAX_BUFFER_MB: "${JEDI_GHIDRA_MAX_BUFFER_MB:-64}"
+      JEDI_WINE_TIMEOUT_MS: "${JEDI_WINE_TIMEOUT_MS:-120000}"
+      JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
+      JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
     read_only: true
     cap_drop:
       - ALL

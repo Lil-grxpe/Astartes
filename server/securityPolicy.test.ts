@@ -7,9 +7,11 @@ import {
   assertRemoteTargetAllowed,
   clampEmulateSteps,
   getAllowedRemoteHosts,
+  getMaxArtifactBytes,
   getSecurityPolicySnapshot,
   isPwnNativeExecutionEnabled,
   isRemoteTargetAllowed,
+  isWinePeEnabled,
 } from './securityPolicy.ts';
 import { parseRemoteTarget, runRemoteSession } from './remoteTarget.ts';
 
@@ -28,16 +30,44 @@ test('assertPwnNativeExecutionAllowed gates offensive native jobs while allowing
   for (const kind of NATIVE_PWN_JOB_KINDS) {
     assert.throws(
       () => assertPwnNativeExecutionAllowed(kind, {}),
-      /Exécution native isolée désactivée/,
+      kind === 'wine_pe' ? /wine_pe.*désactivée/i : /Exécution native isolée désactivée/,
     );
     assert.doesNotThrow(() =>
       assertPwnNativeExecutionAllowed(kind, { JEDI_PWN_NATIVE_EXEC: 'true' }),
     );
   }
 
-  for (const safeKind of ['ghidra_decompile', 'toolchain_test', 'playwright_crawl'] as const) {
+  for (const safeKind of ['ghidra_decompile', 'toolchain_test', 'playwright_crawl', 'pe_extract'] as const) {
     assert.doesNotThrow(() => assertPwnNativeExecutionAllowed(safeKind, {}));
   }
+});
+
+test('isWinePeEnabled: JEDI_WINE_PE_EXEC prioritaire, repli JEDI_PWN_NATIVE_EXEC', () => {
+  assert.equal(isWinePeEnabled({}), false);
+  assert.equal(isWinePeEnabled({ JEDI_WINE_PE_EXEC: 'true' }), true);
+  assert.equal(isWinePeEnabled({ JEDI_PWN_NATIVE_EXEC: 'true' }), true);
+  assert.equal(isWinePeEnabled({ JEDI_WINE_PE_EXEC: 'false', JEDI_PWN_NATIVE_EXEC: 'true' }), false);
+  assert.equal(isWinePeEnabled({ JEDI_WINE_PE_EXEC: '1' }), true);
+  // wine_pe seul peut être activé sans débloquer les autres jobs natifs.
+  assert.doesNotThrow(() => assertPwnNativeExecutionAllowed('wine_pe', { JEDI_WINE_PE_EXEC: 'true' }));
+  assert.throws(
+    () => assertPwnNativeExecutionAllowed('pwn_analysis', { JEDI_WINE_PE_EXEC: 'true' }),
+    /Exécution native isolée désactivée/,
+  );
+});
+
+test('getMaxArtifactBytes unifies limits via JEDI_MAX_ARTIFACT_MB then JEDI_MAX_UPLOAD_MB', () => {
+  const mib = 1024 * 1024;
+  assert.equal(getMaxArtifactBytes({}), 1024 * mib);
+  assert.equal(getMaxArtifactBytes({ JEDI_MAX_UPLOAD_MB: '2048' }), 2048 * mib);
+  assert.equal(getMaxArtifactBytes({ JEDI_MAX_ARTIFACT_MB: '171', JEDI_MAX_UPLOAD_MB: '2048' }), 171 * mib);
+  assert.equal(getMaxArtifactBytes({ JEDI_MAX_ARTIFACT_MB: 'not-a-number' }), 1024 * mib);
+  assert.equal(getMaxArtifactBytes({ JEDI_MAX_ARTIFACT_MB: '0' }), 1024 * mib);
+  assert.equal(getMaxArtifactBytes({ JEDI_MAX_ARTIFACT_MB: '999999' }), 16_384 * mib);
+  const snapshot = getSecurityPolicySnapshot({ JEDI_WINE_PE_EXEC: 'true', JEDI_MAX_ARTIFACT_MB: '512' });
+  assert.equal(snapshot.winePeEnabled, true);
+  assert.equal(snapshot.pwnNativeExecEnabled, false);
+  assert.equal(snapshot.maxArtifactBytes, 512 * mib);
 });
 
 test('isRemoteTargetAllowed always blocks metadata/link-local hosts even when allowlisted', () => {

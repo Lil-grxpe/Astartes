@@ -5,7 +5,8 @@ Ce dossier contient le **second système complet** qui complète la sandbox lég
 - **Émulation multi-architecture** : `qemu-aarch64`, `qemu-arm`, `qemu-riscv64`, `qemu-mips`, `qemu-ppc`, `qemu-s390x`
 - **Décompilation complète** : **Ghidra Headless** + script `DecompileAll.java` (pseudo-C complet multi-architectures)
 - **Navigateur Headless** : **Playwright Chromium** (DOM, console errors, XSS réfléchi, URL de staging authentifiées)
-- **Compatibilité non-Linux** : **Wine** (PE `.exe`) et **apktool / javap** (Android APK / JAR)
+- **Compatibilité non-Linux** : **Wine** (PE `.exe`/`.dll`, préfixe 32/64 bits, args, timeout configurable, inventaire du préfixe et restitution des fichiers extraits) et **apktool / javap** (Android APK / JAR)
+- **Extraction statique PE** (`pe_extract`, sans exécution) : carve de l’overlay, scan des signatures (OLE/MSI, ZIP, CAB, 7z, XZ, RAR, GZIP), tentatives LZMA « alone »/LZMA1/LZMA2 brutes, extraction 7-Zip si l’archive est reconnue, analyse Authenticode (table de certificats, `osslsigncode verify` si présent) ; chaque tentative est journalisée (succès/échec/raison) et chaque fichier extrait est restitué au plan de contrôle comme artefact réutilisable par `binaryArtifactId`
 - **Worker pwn/kernel** (profil compose `pwn`, image `Dockerfile.pwn`) : **pwntools, ROPgadget/ropper, z3, angr, capstone/keystone/unicorn, seccomp-tools, one_gadget, checksec, gdb+GEF, gdbserver, QEMU-user/system, afl++, kmod/modinfo, Ghidra Headless**
 - **Deep Web Crawler** : **Firecrawl** + service Playwright intégré sur le port `3002`
 

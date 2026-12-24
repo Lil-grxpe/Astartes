@@ -2,7 +2,7 @@ FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     wget \
@@ -30,6 +30,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qemu-user \
     qemu-user-static \
     wine \
+    wine32:i386 \
+    wine64 \
+    xvfb \
+    xauth \
+    p7zip-full \
+    osslsigncode \
     apktool \
     libnss3 \
     libatk1.0-0 \
@@ -46,7 +52,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Node.js 22
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+RUN curl -fsSL --http1.1 --retry 5 --retry-all-errors https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
@@ -54,7 +60,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
 ENV GHIDRA_VERSION=11.3.1
 ENV GHIDRA_HOME=/opt/ghidra
 ARG GHIDRA_SHA256=""
-RUN curl -fsSL "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_20250219.zip" -o /tmp/ghidra.zip \
+RUN curl -fsSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_20250219.zip" -o /tmp/ghidra.zip \
     && if [ -n "$GHIDRA_SHA256" ]; then echo "${GHIDRA_SHA256}  /tmp/ghidra.zip" | sha256sum -c -; fi \
     && unzip -q /tmp/ghidra.zip -d /opt \
     && mv /opt/ghidra_* /opt/ghidra \
@@ -64,6 +70,7 @@ RUN useradd --create-home --shell /bin/bash --uid 10001 jedi
 
 WORKDIR /opt/jedi-worker
 COPY jedi-worker.mjs /opt/jedi-worker/jedi-worker.mjs
+COPY pe_extract.py /opt/jedi-worker/pe_extract.py
 COPY ghidra /opt/jedi-worker/ghidra
 
 # Playwright Chromium in shared read-only path for non-root worker execution

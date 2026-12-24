@@ -57,6 +57,7 @@ import {
 import {
   assertPwnNativeExecutionAllowed,
   clampEmulateSteps,
+  getMaxArtifactBytes,
   getSecurityPolicySnapshot,
   MAX_BINARY_EMULATE_BYTES,
   MAX_BINARY_EMULATE_RESPONSE_BYTES,
@@ -1175,6 +1176,7 @@ async function startServer() {
     'xref_surface',
     'diff_binaries',
     'differential_test',
+    'pe_extract',
     'tool_install',
   ]);
   const VALID_WORKER_CAPS = new Set<WorkerCapabilityId>([
@@ -1197,6 +1199,7 @@ async function startServer() {
     'qemu_system',
     'pwn_tools',
     'aflpp',
+    'pe_extract',
     'tool_install',
   ]);
 
@@ -1282,6 +1285,9 @@ async function startServer() {
       stagingUrl?: string;
       fileName?: string;
       binaryBase64?: string;
+      artifactId?: string;
+      timeoutMs?: unknown;
+      args?: unknown;
       manager?: string;
       packages?: unknown;
     };
@@ -1294,10 +1300,25 @@ async function startServer() {
       assertPwnNativeExecutionAllowed(kind);
       let artifactId: string | null = null;
       let fileName: string | null = null;
-      if (typeof body.binaryBase64 === 'string' && body.binaryBase64.trim()) {
+      const maxArtifactBytes = getMaxArtifactBytes();
+      if (typeof body.artifactId === 'string' && body.artifactId.trim()) {
+        // Artefact téléversé en streaming via POST /api/artifacts/upload :
+        // c'est le chemin viable au-delà de la limite JSON (JEDI_JSON_LIMIT).
+        const existing = store.getBinaryArtifact(body.artifactId.trim());
+        if (!existing) {
+          res.status(404).json({
+            error: 'Artefact pré-uploadé introuvable. Téléversez d\'abord le binaire via POST /api/artifacts/upload (streaming), puis passez son artifactId.',
+          });
+          return;
+        }
+        artifactId = existing.id;
+        fileName = String(body.fileName || existing.fileName).replace(/[\r\n\0/\\]/g, '_').slice(0, 128) || existing.fileName;
+      } else if (typeof body.binaryBase64 === 'string' && body.binaryBase64.trim()) {
         const buf = Buffer.from(body.binaryBase64, 'base64');
-        if (buf.length === 0 || buf.length > 64 * 1024 * 1024) {
-          res.status(400).json({ error: 'Taille de binaire invalide (max 64 Mo).' });
+        if (buf.length === 0 || buf.length > maxArtifactBytes) {
+          res.status(400).json({
+            error: `Taille de binaire invalide (max ${maxArtifactBytes} octets, JEDI_MAX_ARTIFACT_MB). Au-delà de la limite JSON, téléversez en streaming via POST /api/artifacts/upload puis passez artifactId.`,
+          });
           return;
         }
         const safeName = String(body.fileName || 'target.bin').replace(/[\r\n\0/\\]/g, '_').slice(0, 128) || 'target.bin';
@@ -1305,7 +1326,7 @@ async function startServer() {
         artifactId = saved.id;
         fileName = saved.fileName;
       } else if (kind !== 'playwright_crawl' && kind !== 'tool_install') {
-        res.status(400).json({ error: 'Un binaire (binaryBase64) est requis pour ce type de tâche worker.' });
+        res.status(400).json({ error: 'Un binaire (binaryBase64 ou artifactId pré-uploadé en streaming) est requis pour ce type de tâche worker.' });
         return;
       }
 
@@ -1323,7 +1344,20 @@ async function startServer() {
         fileName,
       };
       if (kind === 'qemu_exec') requiredCapabilities = [pickQemuCapability(arch)];
-      else if (kind === 'wine_pe') requiredCapabilities = ['wine'];
+      else if (kind === 'wine_pe') {
+        requiredCapabilities = ['wine'];
+        const wineTimeoutMs = Math.floor(Number(body.timeoutMs));
+        if (Number.isFinite(wineTimeoutMs) && wineTimeoutMs > 0) {
+          executionPayload.timeoutMs = Math.min(wineTimeoutMs, 900_000);
+        }
+        if (Array.isArray(body.args)) {
+          executionPayload.args = body.args
+            .filter((a): a is string => typeof a === 'string')
+            .map((a) => a.slice(0, 256))
+            .slice(0, 16);
+        }
+      }
+      else if (kind === 'pe_extract') requiredCapabilities = ['pe_extract'];
       else if (kind === 'android_apk') requiredCapabilities = ['android_jvm'];
       else if (kind === 'kernel_analysis') requiredCapabilities = ['qemu_system'];
       else if (kind === 'afl_fuzz') requiredCapabilities = ['aflpp'];
@@ -1547,6 +1581,34 @@ async function startServer() {
 
     const updatedAudit = mergeWorkerJobIntoAudit(store, job);
     res.json({ job, audit: updatedAudit });
+  });
+
+  // Restitution worker → plan de contrôle : un job (pe_extract, wine_pe…)
+  // téléverse les fichiers extraits (MSI carvé, artefacts Wine…) en streaming
+  // brut. Authentifié par le jeton worker, plafonné par JEDI_MAX_UPLOAD_MB.
+  app.post('/api/workers/artifacts/upload', async (req, res) => {
+    const store = getJediStore();
+    const auth = verifyWorkerBearerToken(
+      req.headers.authorization,
+      req.headers['x-jedi-worker-token'] as string | undefined,
+      store,
+    );
+    if (!auth.ok) {
+      res.status(401).json({ error: auth.reason || 'Non autorisé.' });
+      return;
+    }
+    const rawName = String(req.headers['x-jedi-filename'] ?? req.query.fileName ?? 'extracted.bin');
+    try {
+      const artifact = await store.saveBinaryArtifactFromStream(req, rawName);
+      res.json({
+        artifactId: artifact.id,
+        fileName: artifact.fileName,
+        sizeBytes: artifact.sizeBytes,
+        sha256: artifact.sha256,
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Échec de la restitution worker.' });
+    }
   });
 
   app.get('/api/workers/artifacts/:id', (req, res) => {

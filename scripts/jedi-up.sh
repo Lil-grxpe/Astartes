@@ -10,7 +10,14 @@ mkdir -p "$RUNTIME_DIR" "$STATE_DIR"
 
 echo "== Conteneurs Docker Jedi =="
 if command -v docker >/dev/null 2>&1; then
-  docker compose -f "$REPO_DIR/worker/docker-compose.yml" up -d
+  # Le profil pwn (worker natif isolé) n'est démarré que si le plan de
+  # contrôle l'autorise dans .env — sinon il resterait invisible pour les jobs.
+  COMPOSE_ARGS=()
+  if grep -Eq '^JEDI_PWN_NATIVE_EXEC=(true|1|yes)$' "$REPO_DIR/.env" 2>/dev/null; then
+    COMPOSE_ARGS+=(--profile pwn)
+    echo "Profil pwn activé (JEDI_PWN_NATIVE_EXEC=true dans .env)"
+  fi
+  docker compose -f "$REPO_DIR/worker/docker-compose.yml" "${COMPOSE_ARGS[@]}" up -d
 else
   echo "docker absent : conteneurs ignorés" >&2
 fi

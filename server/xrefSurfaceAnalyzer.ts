@@ -1,12 +1,9 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import type { GhidraDecompiledFunction } from '../src/types/audit.ts';
 import { analyzeElfBinaryComplete, isElfBinary } from '../src/utils/elfAnalyzer.ts';
 import { runGhidraAnalysis } from './ghidraRunner.ts';
-
-const execFileAsync = promisify(execFile);
 
 const INPUT_SOURCE_SYMBOLS = new Set([
   'read', 'pread', 'pread64', 'readv', 'fread', 'fgets', 'gets', 'getline', 'getdelim',
@@ -283,22 +280,30 @@ async function buildGraphFromObjdump(binaryPath: string): Promise<{
   indirectCalls: Array<{ functionName: string; expr: string }>;
 } | null> {
   try {
-    const res = await execFileAsync('objdump', ['-d', '--demangle', binaryPath], {
-      timeout: 15_000,
-      maxBuffer: 12 * 1024 * 1024,
-    });
+    // Streaming ligne par ligne : l'ancien execFile (maxBuffer 12 Mio, 15 s)
+    // échouait sur tout gros binaire dont le désassemblage dépasse quelques
+    // Mio — exactement les cas où le fallback objdump est nécessaire.
     const calleesByFn = new Map<string, string[]>();
     const stringsByFn = new Map<string, string[]>();
     const indirectCalls: Array<{ functionName: string; expr: string }> = [];
     let currentFn: string | null = null;
-    for (const line of res.stdout.split(/\r?\n/)) {
+    const envTimeoutMs = Math.floor(Number(process.env.JEDI_OBJDUMP_TIMEOUT_MS));
+    const timeoutMs =
+      Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? Math.min(envTimeoutMs, 600_000) : 120_000;
+    const child = spawn('objdump', ['-d', '--demangle', binaryPath], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let buffer = '';
+    let stderrTail = '';
+    let linesSeen = 0;
+    const MAX_LINES = 20_000_000;
+    const handleLine = (line: string) => {
+      linesSeen++;
       const fnMatch = line.match(/^[0-9a-fA-F]+\s+<([^>]+)>:\s*$/);
       if (fnMatch) {
         currentFn = cleanSym(fnMatch[1]);
         if (!calleesByFn.has(currentFn)) calleesByFn.set(currentFn, []);
-        continue;
+        return;
       }
-      if (!currentFn) continue;
+      if (!currentFn) return;
       if (INDIRECT_OBJDUMP_RE.test(line)) {
         indirectCalls.push({ functionName: currentFn, expr: line.replace(/^\s*[0-9a-f]+:\s*(?:[0-9a-f]{2}\s+)+/, '').trim().slice(0, 60) });
       }
@@ -311,6 +316,43 @@ async function buildGraphFromObjdump(binaryPath: string): Promise<{
           if (!list.includes(callee)) list.push(callee);
         }
       }
+    };
+    const exitCode = await new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        reject(new Error(`objdump timeout (${timeoutMs} ms)`));
+      }, timeoutMs);
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => {
+        if (linesSeen > MAX_LINES) {
+          child.kill('SIGKILL');
+          clearTimeout(timer);
+          reject(new Error('objdump: limite de lignes désassemblées atteinte'));
+          return;
+        }
+        buffer += chunk;
+        let idx = buffer.indexOf('\n');
+        while (idx >= 0) {
+          handleLine(buffer.slice(0, idx).replace(/\r$/, ''));
+          buffer = buffer.slice(idx + 1);
+          idx = buffer.indexOf('\n');
+        }
+      });
+      child.stderr.on('data', (c: Buffer) => {
+        stderrTail = (stderrTail + c.toString('utf8')).slice(-2000);
+      });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        resolve(code ?? 1);
+      });
+    });
+    if (buffer) handleLine(buffer.replace(/\r$/, ''));
+    if (exitCode !== 0) {
+      throw new Error(`objdump exit ${exitCode}: ${stderrTail}`);
     }
     return { calleesByFn, stringsByFn, indirectCalls: indirectCalls.slice(0, 40) };
   } catch {

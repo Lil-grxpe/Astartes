@@ -50,6 +50,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qemu-system-misc \
     afl++ \
     clang \
+    p7zip-full \
+    osslsigncode \
     && rm -rf /var/lib/apt/lists/*
 
 # Outils RE bonus optionnels (radare2 / checksec)
@@ -57,7 +59,7 @@ RUN apt-get update && (apt-get install -y --no-install-recommends checksec radar
     && rm -rf /var/lib/apt/lists/*
 
 # Node.js 22 (exécution du daemon worker)
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+RUN curl -fsSL --http1.1 --retry 5 --retry-all-errors https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
@@ -69,7 +71,7 @@ RUN if [ -z "$GHIDRA_SHA256" ]; then \
       echo "ERREUR: --build-arg GHIDRA_SHA256=<sha256> est requis pour vérifier l'archive Ghidra." >&2; \
       exit 1; \
     fi \
-    && curl -fsSL "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_20250219.zip" -o /tmp/ghidra.zip \
+    && curl -fsSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_20250219.zip" -o /tmp/ghidra.zip \
     && echo "${GHIDRA_SHA256}  /tmp/ghidra.zip" | sha256sum -c - \
     && unzip -q /tmp/ghidra.zip -d /opt \
     && mv /opt/ghidra_* /opt/ghidra \
@@ -105,6 +107,7 @@ RUN groupadd --gid 10001 jedi \
 
 WORKDIR /opt/jedi-worker
 COPY jedi-worker.mjs /opt/jedi-worker/jedi-worker.mjs
+COPY pe_extract.py /opt/jedi-worker/pe_extract.py
 COPY ghidra /opt/jedi-worker/ghidra
 
 RUN chown -R jedi:jedi /opt/jedi-worker \
