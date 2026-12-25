@@ -22,7 +22,9 @@
     "clean": "rm -rf dist server.js artifacts",
     "lint": "tsc --noEmit",
     "reference:generate": "node scripts/generate-reference.mjs",
-    "reference:check": "node scripts/generate-reference.mjs --check"
+    "reference:check": "node scripts/generate-reference.mjs --check",
+    "bench": "tsx scripts/run-benchmark.ts",
+    "bench:skills": "tsx scripts/eval-skill-retrieval.ts"
   },
   "dependencies": {
     "@babel/parser": "^8.1.7",

@@ -10,3 +10,4 @@ coverage/
 artifacts/
 docker-compose.override.yml
 worker/docker-compose.override.yml
+opencode.json

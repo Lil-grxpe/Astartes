@@ -298,6 +298,9 @@ qui doit lire un sous-domaine entier, sans passer par le plafond MCP de 48 KiB.
 | `jedi-skill-scout` | Sous-agent dédié | Explore `catalog` + recherches ciblées, propose ≤ 5 skills justifiés. | `jedi_knowledge`, `jedi_health` uniquement ; aucune exécution. |
 | `jedi-skill-scout-deep` | Sous-agent dédié | Variante grand contexte : lit un ou plusieurs bundles `<sous-domaine>.md` en entier par tranches, puis propose ≤ 5 skills. | Lecture des bundles + `jedi_knowledge`/`jedi_health`. |
 | `jedi-skill-confirmer` | Sous-agent dédié | Vérification adversariale de la présélection : existence, pertinence, disponibilité des outils (`jedi_health`), doublons, provenance. Rend ≤ 3 confirmés. | `jedi_knowledge`, `jedi_health` uniquement. |
+| `jedi-recon` | Sous-agent dédié | Cartographie statique sans exécution : protections, imports, xrefs, AST, extraction PE, décompilation ciblée ; rend des entités typées. | Analyse statique + worker ; aucune exécution de la cible. |
+| `jedi-dynamic` | Sous-agent dédié | Exécution contrôlée uniquement dans le sandbox ou les workers : fuzzing, diff-test, offset de crash, Wine/QEMU, pwn ; produit des manifestes E1–E4. | Outils d'exécution isolés. |
+| `jedi-verifier` | Sous-agent dédié | Revue adversariale indépendante : preuve rejouable ?, niveau E honnête ?, attribution correcte ?, doublons, FP/FN ; certificat borné de non-détection. | Lecture seule + `replay_evidence` ; n'exécute pas la cible. |
 
 **Politique de délégation** (consigne dans `jedi.md`) :
 - tâche simple → l'orchestrateur fait lui-même `catalog` + 1 recherche ;
@@ -344,7 +347,7 @@ de chaîne complète que le projet vise à rendre possible.
 
 ---
 
-## 9. La ligne de commande (35 commandes)
+## 9. La ligne de commande (36 commandes)
 
 `npm run cli -- <commande>` ; `npm run cli -- help` rappelle tout. Groupes :
 
@@ -398,7 +401,8 @@ de chaîne complète que le projet vise à rendre possible.
 - `re-kb [query]` : cherche ou enrichit la base (import fichier/dossier/URL/manifeste, skills, catalogue, filtres tags/sous-domaine, export de bundles).
 - `re-eval` : exporte les trajectoires vérifiées (JSONL) et les évalue contre les suites FuzzingBrain/OSS-Fuzz.
 
-**Historique**
+**Blackboard et historique**
+- `blackboard` : graphe d'état partagé typé (`--node`, `--edge`, `--query`, `--neighbors`, `--export`, `--import`, `--summary`, `--remove`) avec provenance obligatoire.
 - `runs` : campagnes persistées.
 - `corpus` : statistiques du corpus de fuzzing continu (CAS).
 
@@ -620,7 +624,7 @@ JEDI-OPENCODE/
 │   ├── install.sh           installateur autonome du Système 2 (VPS)
 │   └── README.md            documentation workers
 │
-├── server/                  moteurs d'analyse côté hôte (48 modules)
+├── server/                  moteurs d'analyse côté hôte (56 modules)
 ├── src/                     bibliothèque d'analyse pure (19 modules) et types
 ├── scripts/                 up/down/doctor, corpus RE, import cyber-skills, test d'isolation
 └── .opencode/               configuration de l'agent
@@ -629,7 +633,7 @@ JEDI-OPENCODE/
     └── skills/jedi-re/      SKILL.md, METHODOLOGY.md (v2.0.2), 9 playbooks détaillés
 ```
 
-**Les 48 modules du dossier `server/`** (moteurs de l'hôte) :
+**Les 56 modules du dossier `server/`** (moteurs de l'hôte) :
 
 | Module | Rôle |
 |---|---|
@@ -681,6 +685,14 @@ JEDI-OPENCODE/
 | `webRouteExtractor.ts` | Détection des routes Web dans le code source. |
 | `workerManager.ts` | Jeton worker, recommandations, dispatch, fusion des résultats. |
 | `xrefSurfaceAnalyzer.ts` | Surface d'attaque par xrefs et flux de teinte source→sink. |
+| `apiToken.ts` | Résolution du jeton API (variable d'environnement ou fichier `api-token` 0600) et génération sûre. |
+| `benchmarkMetrics.ts` | Métriques du benchmark (précision/rappel/F1, faux positifs, temps jusqu'au premier crash, IQR). |
+| `blackboard.ts` | Blackboard typé : nœuds/arêtes validés, provenance, persistance SQLite, export/import, résumé. |
+| `crashClusterer.ts` | Regroupement des crashs par cause racine normalisée (instruction fautive, type d'erreur, origine). |
+| `replayVerifier.ts` | Manifeste scellé d'une preuve et comparaison à froid (E1→E2, E3/E4 justifiés). |
+| `semgrepAdapter.ts` | Adaptateur Semgrep optionnel (JSON borné) avec repli explicite sur le scanner regex. |
+| `skillRetrievalEval.ts` | Évaluation hors-ligne de la récupération des skills (BM25, frontmatter, noms, hybride ; Recall@k, MRR). |
+| `structuralDiff.ts` | Delta de contrôles de sécurité entre deux versions de fonction (ajout/retrait de vérifications). |
 
 **Les 19 modules du dossier `src/`** (analyse pure, réutilisable) :
 
@@ -718,7 +730,8 @@ Par défaut dans `JEDI_STORE_DIR` (ici `~/.local/share/jedi-opencode`) :
 `triage_sessions`, `triage_logs`, `triage_fp_fn`, `triage_clean_closures` (méthode A/B/C),
 `atlas_projects`, `atlas_node_codes`, `atlas_display_graphs`, `atlas_ai_renames` (projets Atlas),
 `jedi_settings` (préférences), plus `re_knowledge`, son index FTS5 `re_knowledge_fts` et
-`re_skill_manifests` (base de connaissances et manifestes déclaratifs des skills).
+`re_skill_manifests` (base de connaissances et manifestes déclaratifs des skills), et les tables
+propres au Blackboard `blackboard_nodes` / `blackboard_edges` (nœuds et arêtes typés avec provenance).
 
 Ailleurs : `.jedi-store/artifacts/` (binaires téléversés, 0444), `.jedi-store/cas/` (objets
 adressés par contenu), `.jedi-store/cyber-skills/` (clone du dépôt de skills),
@@ -734,17 +747,21 @@ les skills, workers distants si `JEDI_CONTROL_URL` pointe ailleurs).
 
 | Suite | Commande | État au 25/12/2026 |
 |---|---|---|
-| Moteurs/outils | `npm test` | **127/127** |
-| Serveur MCP (sécurité, protocole, e2e, agents, KB, playbooks) | `npm run test:mcp` | **11/11** |
+| Moteurs/outils | `npm test` | **183/183** |
+| Serveur MCP (sécurité, protocole, e2e, agents, KB, playbooks, preuve/rejeu, Blackboard, jeton) | `npm run test:mcp` | **16/16** |
 | Typage TypeScript | `npx tsc --noEmit` (`npm run lint`) | OK |
-| Isolation Docker statique | `npm run test:isolation:static` | 32 OK, **2 échecs préexistants** : le compose local est en `network_mode: host` (le test attend un réseau `pwn_net` interne) |
+| Isolation Docker statique | `npm run test:isolation:static` | **34 OK, 0 échec, 2 skip** (compose de base neutre ; le mode hôte local vit dans un override ignoré) |
 | CI GitHub Actions | `.github/workflows/ci.yml` | typecheck + tests + build + validation Compose + rapport d'isolation |
 
 **Ce qui est réellement testé** : confinement des chemins et fichiers sensibles, registre de
 preuves (refus d'un extrait inventé), bornes de sortie, cycle de vie des tâches, protocole MCP
 de bout en bout, permissions des agents (lecture seule), verrouillage RAG et garde-fous
-`close_clean`, import de la base de connaissances (frontmatter, filtres, bundles, prune),
-alignement des validations serveur/worker, playbooks, SAST.
+`close_clean` (dont la règle `unknowns` explicites quand la couverture n'est pas mesurée),
+import de la base de connaissances (frontmatter, filtres, bundles, prune), manifestes typés,
+Blackboard (validation, déduplication, voisinage, export/import), jeton API par fichier,
+rejeu de preuve (E1→E2 déterministe, maintien E1 si non déterministe), environnement enfant
+assaini, réseau coupé par défaut, injection de prompt dans un SKILL.md piégé, alignement des
+validations serveur/worker, playbooks, SAST et delta structurel.
 
 **Ce qui n'est pas mesuré** : la qualité des réponses du modèle (aucun benchmark de triage
 avant/après), l'efficacité réelle des skills sélectionnés, l'exploitabilité des cibles auditées
@@ -778,13 +795,15 @@ C'est la liste honnête de ce qui manque ou de ce qui est imparfait aujourd'hui 
    l'image `redis:7-alpine`) et 2 tests d'isolation statique échouent à cause du
    `network_mode: host` local. Ce sont des problèmes d'environnement préexistants, pas des
    régressions récentes.
-10. **Le README technique annonce 18 outils MCP ; il y en a 19** depuis l'ajout de
-    `jedi_triage_session` : petite incohérence de documentation à corriger.
+10. **Le rejeu à froid (E2) n'est automatique que pour `jedi_run_binary` et `jedi_sandbox_command`** :
+    les campagnes de fuzzing, diff-test et crash-offset restent au niveau E1 (observation), et
+    E3/E4 exigent une justification manuelle. Un binaire non déterministe (ASLR, horloge, PID)
+    restera volontairement E1.
 11. **`opencode.json` contient des réglages personnels** (modèle par défaut, chemins absolus,
     `JEDI_SANDBOX_NETWORK=full`, profils pwn activés) : ce ne sont pas des valeurs par défaut sûres
     pour un autre utilisateur. Le dépôt public devrait probablement garder un exemple neutre.
-12. **`metadata.json` et le nom de package sont historiques** (« SondeLab », `react-example`) :
-    ils ne décrivent plus le produit.
+12. **Le nom de package npm reste historique** (`react-example`) même si `metadata.json` a été
+    nettoyé : le renommer changerait le lockfile et les scripts qui le référencent.
 13. **Deux copies du projet existent sur la machine** (`~/Projets/JEDI-OPENCODE` et
     `~/Projets/Jedi`) : seule la première a été modifiée récemment ; ne pas confondre.
 14. **Pas d'interface graphique** : l'usage est OpenCode, le CLI ou l'API HTTP.
@@ -960,15 +979,30 @@ Si vous devez critiquer ou prioriser, voici les questions ouvertes où une vue n
 
 ## 21. Ce qui a changé récemment (pour situer le dépôt)
 
-Trois commits publiés le 24 décembre 2026 :
+Quatre commits publiés les 24–25 décembre 2026 :
 1. `2f428b6` **fix(worker)** : déblocage de l'audit des gros PE (extraction statique `pe_extract`,
    Wine/Xvfb, plafonds unifiés 1024 Mio, Ghidra 600 s / 64 Mio, objdump streamé).
 2. `4cc7ccf` **feat(knowledge)** : compétences cybersécurité (88 skills purement RE, 2 090 entrées),
    catalogue et filtres exacts, durcissement `close_clean`.
 3. `4f1cedc` **docs** : rapport de corrections des limites.
+4. `f22e82b` **feat** : recentrage RE-only, docs générées, compose neutre, manifestes typés
+   (voir le détail ci-dessous).
 
-Travail récent non commité : agents `jedi-skill-scout`, `jedi-skill-scout-deep`,
-`jedi-skill-confirmer` et bundles Markdown par sous-domaine.
+Travail récent non commité (nuit du 25 décembre 2026) :
+- sélection de skills restreinte aux sous-domaines purement RE (**88 skills**, 2 090 entrées) ;
+- preuve E0–E4 et `replay_evidence` (manifeste scellé, rejeu à froid) ;
+- certificat borné de non-détection pour `close_clean` et planification par score (`plan`) ;
+- Blackboard typé (`blackboard_nodes` / `blackboard_edges`, CLI `blackboard`) ;
+- SAST Semgrep optionnel, clustering de crashs, delta structurel de patch ;
+- benchmark 10 cibles + découverte aveugle (3 oui / 1 partiel / 1 non, 0 faux positif)
+  et évaluation de la récupération des skills (Recall@3 frontmatter 0,73 sur 30 requêtes réelles) ;
+- jeton API local par défaut et configuration personnelle sortie du suivi Git ;
+- rôles `jedi-recon`, `jedi-dynamic`, `jedi-verifier` ;
+- corpus réels vérifiés : Juliet/SARD (347 cibles validées : 152 vulnérables + 195 corrigées),
+  Linux B (15/15, 15 CVE), Linux A (5/15, 10 skips motivés), Windows/Wine (13 CVE, 2 reproduites,
+  10 skips), LAVA-M (4 binaires, 2 265 bugs documentés, 44/44 triggers base64 atteints par AFL++).
+  Les preuves sont dans `artifacts/` et les manifestes `bench/real/*/manifest.json` ;
+  le détail des limites est dans `docs/RAPPORT-LIMITES.md`.
 
 ---
 

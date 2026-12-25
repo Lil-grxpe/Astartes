@@ -10,6 +10,10 @@ import { buildDisplayGraph } from './atlasDisplayGraph.ts';
 import type { DisplayGraph } from './atlasDisplayGraph.ts';
 import type {
   AuditRunResult,
+  EvidenceLevel,
+  EvidenceManifest,
+  EvidenceReplaySpec,
+  EvidenceReplayStatus,
   SupportedLanguage,
   WorkerCapabilityId,
   WorkerJobKind,
@@ -55,6 +59,27 @@ export interface StoredBinaryArtifact {
   diskPath: string;
   createdAt: string;
 }
+
+export interface StoredMcpEvidenceRecord {
+  id: string;
+  tool: string;
+  command: string;
+  exitCode: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  networkIsolated: boolean;
+  outputSha256: string;
+  normalizedOutput: string;
+  createdAt: string;
+  level: EvidenceLevel;
+  replayStatus: EvidenceReplayStatus;
+  manifest: EvidenceManifest | null;
+  replaySpec: EvidenceReplaySpec | null;
+  replayJustification: string | null;
+  replayedAt: string | null;
+}
+
+export type StoredMcpEvidenceSummary = Omit<StoredMcpEvidenceRecord, 'normalizedOutput' | 'replaySpec'>;
 
 export class JediStore {
   readonly baseDir: string;
@@ -239,7 +264,13 @@ export class JediStore {
         network_isolated INTEGER NOT NULL DEFAULT 0,
         output_sha256 TEXT NOT NULL,
         normalized_output TEXT NOT NULL,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        level TEXT NOT NULL DEFAULT 'E1',
+        replay_status TEXT NOT NULL DEFAULT 'not_replayed',
+        manifest_json TEXT,
+        replay_spec_json TEXT,
+        replay_justification TEXT,
+        replayed_at TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_mcp_evidence_created
@@ -314,6 +345,9 @@ export class JediStore {
         sast_findings_count INTEGER NOT NULL DEFAULT 0,
         sast_disposition TEXT NOT NULL,
         human_review_points_json TEXT NOT NULL,
+        unknowns_json TEXT NOT NULL DEFAULT '["non déclarés"]',
+        coverage_json TEXT NOT NULL DEFAULT '{"functionsCovered":0,"method":"non mesurée"}',
+        budget_spent_json TEXT NOT NULL DEFAULT '{"minutes":0}',
         notes TEXT,
         export_path TEXT,
         closed_at TEXT NOT NULL,
@@ -323,6 +357,39 @@ export class JediStore {
       CREATE INDEX IF NOT EXISTS idx_triage_clean_closures_closed
         ON triage_clean_closures(closed_at DESC);
     `);
+
+    // Migration sûre des bases existantes : ajout de colonnes manquantes pour
+    // la taxonomie de preuve et les manifestes scellés, sans recréer la table.
+    this.ensureColumn('mcp_evidence', 'level', "TEXT NOT NULL DEFAULT 'E1'");
+    this.ensureColumn('mcp_evidence', 'replay_status', "TEXT NOT NULL DEFAULT 'not_replayed'");
+    this.ensureColumn('mcp_evidence', 'manifest_json', 'TEXT');
+    this.ensureColumn('mcp_evidence', 'replay_spec_json', 'TEXT');
+    this.ensureColumn('mcp_evidence', 'replay_justification', 'TEXT');
+    this.ensureColumn('mcp_evidence', 'replayed_at', 'TEXT');
+    // Certificat borné de non-détection : migration idempotente des bases
+    // existantes sans recréer la table ni perdre les clôtures déjà enregistrées.
+    this.ensureColumn(
+      'triage_clean_closures',
+      'unknowns_json',
+      `TEXT NOT NULL DEFAULT '["non déclarés"]'`,
+    );
+    this.ensureColumn(
+      'triage_clean_closures',
+      'coverage_json',
+      `TEXT NOT NULL DEFAULT '{"functionsCovered":0,"method":"non mesurée"}'`,
+    );
+    this.ensureColumn(
+      'triage_clean_closures',
+      'budget_spent_json',
+      `TEXT NOT NULL DEFAULT '{"minutes":0}'`,
+    );
+  }
+
+  private ensureColumn(table: string, column: string, definition: string): void {
+    const rows = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!rows.some((row) => row.name === column)) {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
 
   async saveBinaryArtifactFromStream(
@@ -1523,6 +1590,30 @@ export class JediStore {
     }
   }
 
+  private static parseJsonOrNull<T>(raw: unknown): T | null {
+    if (typeof raw !== 'string' || !raw.trim()) return null;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  private static normalizeEvidenceLevel(raw: unknown): EvidenceLevel {
+    return raw === 'E0' || raw === 'E1' || raw === 'E2' || raw === 'E3' || raw === 'E4'
+      ? raw
+      : 'E1';
+  }
+
+  private static normalizeReplayStatus(raw: unknown): EvidenceReplayStatus {
+    return raw === 'not_replayed' ||
+      raw === 'matched' ||
+      raw === 'mismatched' ||
+      raw === 'unavailable'
+      ? raw
+      : 'not_replayed';
+  }
+
   saveMcpEvidence(record: {
     id: string;
     tool: string;
@@ -1534,13 +1625,21 @@ export class JediStore {
     outputSha256: string;
     normalizedOutput: string;
     createdAt: string;
+    level?: EvidenceLevel;
+    replayStatus?: EvidenceReplayStatus;
+    manifest?: EvidenceManifest | null;
+    replaySpec?: EvidenceReplaySpec | null;
+    replayJustification?: string | null;
+    replayedAt?: string | null;
   }): void {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO mcp_evidence (
            id, tool, command, exit_code, signal, timed_out,
-           network_isolated, output_sha256, normalized_output, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           network_isolated, output_sha256, normalized_output, created_at,
+           level, replay_status, manifest_json, replay_spec_json,
+           replay_justification, replayed_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
@@ -1553,6 +1652,12 @@ export class JediStore {
         record.outputSha256,
         record.normalizedOutput,
         record.createdAt,
+        record.level ?? 'E1',
+        record.replayStatus ?? 'not_replayed',
+        record.manifest ? JSON.stringify(record.manifest) : null,
+        record.replaySpec ? JSON.stringify(record.replaySpec) : null,
+        record.replayJustification ?? null,
+        record.replayedAt ?? null,
       );
     // Keep bounded retention of the 500 most recent evidence entries.
     this.db
@@ -1565,18 +1670,7 @@ export class JediStore {
       .run();
   }
 
-  getMcpEvidence(id: string): {
-    id: string;
-    tool: string;
-    command: string;
-    exitCode: number | null;
-    signal: string | null;
-    timedOut: boolean;
-    networkIsolated: boolean;
-    outputSha256: string;
-    normalizedOutput: string;
-    createdAt: string;
-  } | null {
+  getMcpEvidence(id: string): StoredMcpEvidenceRecord | null {
     const row = this.db
       .prepare(`SELECT * FROM mcp_evidence WHERE id = ?`)
       .get(id) as
@@ -1591,6 +1685,12 @@ export class JediStore {
           output_sha256: string;
           normalized_output: string;
           created_at: string;
+          level?: string | null;
+          replay_status?: string | null;
+          manifest_json?: string | null;
+          replay_spec_json?: string | null;
+          replay_justification?: string | null;
+          replayed_at?: string | null;
         }
       | undefined;
     if (!row) return null;
@@ -1605,25 +1705,23 @@ export class JediStore {
       outputSha256: row.output_sha256,
       normalizedOutput: row.normalized_output,
       createdAt: row.created_at,
+      level: JediStore.normalizeEvidenceLevel(row.level),
+      replayStatus: JediStore.normalizeReplayStatus(row.replay_status),
+      manifest: JediStore.parseJsonOrNull<EvidenceManifest>(row.manifest_json),
+      replaySpec: JediStore.parseJsonOrNull<EvidenceReplaySpec>(row.replay_spec_json),
+      replayJustification: row.replay_justification ?? null,
+      replayedAt: row.replayed_at ?? null,
     };
   }
 
-  listMcpEvidence(limit = 20): Array<{
-    id: string;
-    tool: string;
-    command: string;
-    exitCode: number | null;
-    signal: string | null;
-    timedOut: boolean;
-    networkIsolated: boolean;
-    outputSha256: string;
-    createdAt: string;
-  }> {
+  listMcpEvidence(limit = 20): StoredMcpEvidenceSummary[] {
     const cap = Math.max(1, Math.min(limit, 50));
     const rows = this.db
       .prepare(
         `SELECT id, tool, command, exit_code, signal, timed_out,
-                network_isolated, output_sha256, created_at
+                network_isolated, output_sha256, created_at,
+                level, replay_status, manifest_json,
+                replay_justification, replayed_at
          FROM mcp_evidence
          ORDER BY created_at DESC
          LIMIT ?`,
@@ -1638,6 +1736,11 @@ export class JediStore {
       network_isolated: number;
       output_sha256: string;
       created_at: string;
+      level?: string | null;
+      replay_status?: string | null;
+      manifest_json?: string | null;
+      replay_justification?: string | null;
+      replayed_at?: string | null;
     }>;
     return rows.map((row) => ({
       id: row.id,
@@ -1649,6 +1752,11 @@ export class JediStore {
       networkIsolated: Boolean(row.network_isolated),
       outputSha256: row.output_sha256,
       createdAt: row.created_at,
+      level: JediStore.normalizeEvidenceLevel(row.level),
+      replayStatus: JediStore.normalizeReplayStatus(row.replay_status),
+      manifest: JediStore.parseJsonOrNull<EvidenceManifest>(row.manifest_json),
+      replayJustification: row.replay_justification ?? null,
+      replayedAt: row.replayed_at ?? null,
     }));
   }
 
@@ -1975,6 +2083,9 @@ export class JediStore {
     sastFindingsCount: number;
     sastDisposition: string;
     humanReviewPoints: string[];
+    unknowns: string[];
+    coverage: TriageCoverage;
+    budgetSpent: TriageBudgetSpent;
     notes?: string | null;
     exportPath?: string | null;
   }): TriageCleanClosureRecord {
@@ -1984,8 +2095,9 @@ export class JediStore {
         `INSERT INTO triage_clean_closures (
            id, session_id, target_name, target_path, methods_used_json, covered_zones_json,
            sast_evidence_id, sast_findings_count, sast_disposition, human_review_points_json,
+           unknowns_json, coverage_json, budget_spent_json,
            notes, export_path, closed_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -1998,6 +2110,9 @@ export class JediStore {
         input.sastFindingsCount,
         input.sastDisposition,
         JSON.stringify(input.humanReviewPoints),
+        JSON.stringify(input.unknowns),
+        JSON.stringify(input.coverage),
+        JSON.stringify(input.budgetSpent),
         input.notes ?? null,
         input.exportPath ?? null,
         now,
@@ -2013,6 +2128,9 @@ export class JediStore {
       sastFindingsCount: input.sastFindingsCount,
       sastDisposition: input.sastDisposition,
       humanReviewPoints: input.humanReviewPoints,
+      unknowns: input.unknowns,
+      coverage: input.coverage,
+      budgetSpent: input.budgetSpent,
       notes: input.notes ?? null,
       exportPath: input.exportPath ?? null,
       closedAt: now,
@@ -2043,6 +2161,9 @@ export class JediStore {
       sast_findings_count: number;
       sast_disposition: string;
       human_review_points_json: string;
+      unknowns_json?: string | null;
+      coverage_json?: string | null;
+      budget_spent_json?: string | null;
       notes: string | null;
       export_path: string | null;
       closed_at: string;
@@ -2058,10 +2179,82 @@ export class JediStore {
       sastFindingsCount: r.sast_findings_count,
       sastDisposition: r.sast_disposition,
       humanReviewPoints: JediStore.safeJsonParse<string[]>(r.human_review_points_json, []),
+      unknowns: JediStore.decodeUnknowns(r.unknowns_json),
+      coverage: JediStore.decodeCoverage(r.coverage_json),
+      budgetSpent: JediStore.decodeBudgetSpent(r.budget_spent_json),
       notes: r.notes,
       exportPath: r.export_path,
       closedAt: r.closed_at,
     }));
+  }
+
+  private static decodeUnknowns(raw: string | null | undefined): string[] {
+    const parsed = JediStore.safeJsonParse<unknown>(raw, null);
+    if (!Array.isArray(parsed)) return ['non déclarés'];
+    const out = parsed
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return out.length > 0 ? out : ['non déclarés'];
+  }
+
+  private static decodeCoverage(raw: string | null | undefined): TriageCoverage {
+    const parsed = JediStore.safeJsonParse<Record<string, unknown> | null>(raw, null);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { functionsCovered: 0, method: 'non mesurée' };
+    }
+    const functionsCovered =
+      typeof parsed.functionsCovered === 'number' && Number.isFinite(parsed.functionsCovered)
+        ? Math.max(0, parsed.functionsCovered)
+        : 0;
+    const method =
+      typeof parsed.method === 'string' && parsed.method.trim()
+        ? parsed.method.slice(0, 160)
+        : 'non mesurée';
+    const out: TriageCoverage = { functionsCovered, method };
+    if (
+      typeof parsed.blocksCovered === 'number' &&
+      Number.isFinite(parsed.blocksCovered) &&
+      parsed.blocksCovered >= 0
+    ) {
+      out.blocksCovered = parsed.blocksCovered;
+    }
+    if (
+      typeof parsed.branchesPct === 'number' &&
+      Number.isFinite(parsed.branchesPct) &&
+      parsed.branchesPct >= 0 &&
+      parsed.branchesPct <= 100
+    ) {
+      out.branchesPct = parsed.branchesPct;
+    }
+    return out;
+  }
+
+  private static decodeBudgetSpent(raw: string | null | undefined): TriageBudgetSpent {
+    const parsed = JediStore.safeJsonParse<Record<string, unknown> | null>(raw, null);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { minutes: 0 };
+    }
+    const minutes =
+      typeof parsed.minutes === 'number' && Number.isFinite(parsed.minutes)
+        ? Math.max(0, parsed.minutes)
+        : 0;
+    const out: TriageBudgetSpent = { minutes };
+    if (
+      typeof parsed.executions === 'number' &&
+      Number.isFinite(parsed.executions) &&
+      parsed.executions >= 0
+    ) {
+      out.executions = parsed.executions;
+    }
+    if (
+      typeof parsed.symbolicQueries === 'number' &&
+      Number.isFinite(parsed.symbolicQueries) &&
+      parsed.symbolicQueries >= 0
+    ) {
+      out.symbolicQueries = parsed.symbolicQueries;
+    }
+    return out;
   }
 
   close(): void {
@@ -2117,6 +2310,19 @@ export interface TriageFpFnRecord {
   createdAt: string;
 }
 
+export interface TriageCoverage {
+  functionsCovered: number;
+  blocksCovered?: number;
+  branchesPct?: number;
+  method: string;
+}
+
+export interface TriageBudgetSpent {
+  minutes: number;
+  executions?: number;
+  symbolicQueries?: number;
+}
+
 export interface TriageCleanClosureRecord {
   id: string;
   sessionId: string;
@@ -2128,6 +2334,9 @@ export interface TriageCleanClosureRecord {
   sastFindingsCount: number;
   sastDisposition: string;
   humanReviewPoints: string[];
+  unknowns: string[];
+  coverage: TriageCoverage;
+  budgetSpent: TriageBudgetSpent;
   notes: string | null;
   exportPath: string | null;
   closedAt: string;

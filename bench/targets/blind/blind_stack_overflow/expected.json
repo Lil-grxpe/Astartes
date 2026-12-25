@@ -1,0 +1,4 @@
+{
+  "vulnerable": true,
+  "bugType": "stack_overflow"
+}

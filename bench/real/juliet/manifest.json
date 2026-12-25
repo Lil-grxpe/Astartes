@@ -1,0 +1,4521 @@
+{
+  "family": "juliet-sard",
+  "platform": "linux",
+  "sourceUrl": "https://samate.nist.gov/SARD/downloads/test-suites/2017-10-01-juliet-test-suite-for-c-cplusplus-v1-3.zip",
+  "version": "1.3",
+  "license": "NIST SARD (public domain / CC0-1.0)",
+  "generatedBy": "scripts/fetch-real-juliet.sh",
+  "targets": [
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE129_fscanf_10/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE129_fscanf_10_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_int.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE129_fscanf_10/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE129_fscanf_10_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE135_01/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE135_01_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE135_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s01/CWE121_Stack_Based_Buffer_Overflow__CWE135_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_alloca_memmove_01/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_alloca_memmove_01_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_alloca_memmove_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_alloca_memmove_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_alloca_memmove_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_alloca_memmove_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_alloca_memmove_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_char_alloca_memmove_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_alloca_memcpy_11/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_alloca_memcpy_11_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_alloca_memcpy_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s02/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_alloca_memcpy_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_declare_ncpy_31/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_declare_ncpy_31_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_declare_ncpy_31/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE193_wchar_t_declare_ncpy_31_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE805_char_alloca_ncpy_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE805_char_alloca_ncpy_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE805_char_alloca_ncpy_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE805_char_alloca_ncpy_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE805_char_declare_ncpy_12/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE805_char_declare_ncpy_12_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE805_char_declare_ncpy_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s03/CWE121_Stack_Based_Buffer_Overflow__CWE805_char_declare_ncpy_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int64_t_declare_loop_32/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int64_t_declare_loop_32_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int64_t_declare_loop_32/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int64_t_declare_loop_32_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int64_t_declare_memcpy_13/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int64_t_declare_memcpy_13_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: memcpy-param-overlap (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int64_t_declare_memcpy_13/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int64_t_declare_memcpy_13_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int_declare_loop_04/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int_declare_loop_04_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int_declare_loop_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s04/CWE121_Stack_Based_Buffer_Overflow__CWE805_int_declare_loop_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s05/CWE121_Stack_Based_Buffer_Overflow__CWE805_wchar_t_alloca_ncat_05/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s05/CWE121_Stack_Based_Buffer_Overflow__CWE805_wchar_t_alloca_ncat_05_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s05/CWE121_Stack_Based_Buffer_Overflow__CWE805_wchar_t_alloca_ncat_05/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s05/CWE121_Stack_Based_Buffer_Overflow__CWE805_wchar_t_alloca_ncat_05_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s05/CWE121_Stack_Based_Buffer_Overflow__CWE805_wchar_t_alloca_snprintf_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s05/CWE121_Stack_Based_Buffer_Overflow__CWE805_wchar_t_alloca_snprintf_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_alloca_snprintf_34/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_alloca_snprintf_34_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_alloca_snprintf_34/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_alloca_snprintf_34_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_loop_15/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_loop_15_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_loop_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_loop_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_ncpy_06/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_ncpy_06_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: strncpy-param-overlap (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_ncpy_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s06/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_ncpy_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_snprintf_16/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_snprintf_16_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_snprintf_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_char_declare_snprintf_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_wchar_t_alloca_ncpy_07/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_wchar_t_alloca_ncpy_07_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_wchar_t_alloca_ncpy_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s07/CWE121_Stack_Based_Buffer_Overflow__CWE806_wchar_t_alloca_ncpy_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__dest_char_alloca_cat_08/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__dest_char_alloca_cat_08_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__dest_char_alloca_cat_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__dest_char_alloca_cat_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__dest_char_declare_cpy_17/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__dest_char_declare_cpy_17_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: strcpy-param-overlap (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__dest_char_declare_cpy_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__dest_char_declare_cpy_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__src_char_alloca_cat_21/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__src_char_alloca_cat_21_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__src_char_alloca_cat_21/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s08/CWE121_Stack_Based_Buffer_Overflow__src_char_alloca_cat_21_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s09/CWE121_Stack_Based_Buffer_Overflow__src_wchar_t_alloca_cat_18/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s09/CWE121_Stack_Based_Buffer_Overflow__src_wchar_t_alloca_cat_18_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s09/CWE121_Stack_Based_Buffer_Overflow__src_wchar_t_alloca_cat_18/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s09/CWE121_Stack_Based_Buffer_Overflow__src_wchar_t_alloca_cat_18_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s09/CWE121_Stack_Based_Buffer_Overflow__src_wchar_t_declare_cpy_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s09/CWE121_Stack_Based_Buffer_Overflow__src_wchar_t_declare_cpy_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: wcscpy-param-overlap (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE121_Stack_Based_Buffer_Overflow/s09/CWE121_Stack_Based_Buffer_Overflow__src_wchar_t_declare_cpy_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE121_Stack_Based_Buffer_Overflow/s09/CWE121_Stack_Based_Buffer_Overflow__src_wchar_t_declare_cpy_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-121",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s01/CWE122_Heap_Based_Buffer_Overflow__char_type_overrun_memcpy_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s01/CWE122_Heap_Based_Buffer_Overflow__char_type_overrun_memcpy_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s01/CWE122_Heap_Based_Buffer_Overflow__char_type_overrun_memcpy_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s01/CWE122_Heap_Based_Buffer_Overflow__char_type_overrun_memcpy_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s01/CWE122_Heap_Based_Buffer_Overflow__char_type_overrun_memmove_01/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s01/CWE122_Heap_Based_Buffer_Overflow__char_type_overrun_memmove_01_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s01/CWE122_Heap_Based_Buffer_Overflow__char_type_overrun_memmove_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s01/CWE122_Heap_Based_Buffer_Overflow__char_type_overrun_memmove_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_loop_01/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_loop_01_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_loop_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_loop_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_loop_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_loop_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_loop_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_loop_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_memcpy_10/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_memcpy_10_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_memcpy_10/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s05/CWE122_Heap_Based_Buffer_Overflow__CWE131_memcpy_10_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__CWE135_17/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__CWE135_17_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__CWE135_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__CWE135_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE129_fgets_11/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE129_fgets_11_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_int.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE129_fgets_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE129_fgets_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE129_large_31/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE129_large_31_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE129_large_31/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE129_large_31_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_char_loop_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_char_loop_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_char_loop_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s06/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_char_loop_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_wchar_t_loop_18/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_wchar_t_loop_18_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_wchar_t_loop_18/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE193_wchar_t_loop_18_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_loop_12/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_loop_12_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_loop_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_loop_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_memmove_32/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_memmove_32_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_memmove_32/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_memmove_32_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_ncpy_04/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_ncpy_04_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_ncpy_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s07/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_char_ncpy_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_int64_t_memcpy_05/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_int64_t_memcpy_05_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_int64_t_memcpy_05/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_int64_t_memcpy_05_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_struct_loop_13/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_struct_loop_13_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_struct_loop_13/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s08/CWE122_Heap_Based_Buffer_Overflow__c_CWE805_struct_loop_13_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_loop_14/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_loop_14_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_loop_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_loop_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_ncat_34/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_ncat_34_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_ncat_34/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_ncat_34_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_ncpy_06/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_ncpy_06_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_ncpy_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s09/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_char_ncpy_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_wchar_t_snprintf_21/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_CWE806_wchar_t_snprintf_21_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_dest_wchar_t_cpy_15/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_dest_wchar_t_cpy_15_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_dest_wchar_t_cpy_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_dest_wchar_t_cpy_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_src_wchar_t_cat_07/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_src_wchar_t_cat_07_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_src_wchar_t_cat_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s10/CWE122_Heap_Based_Buffer_Overflow__c_src_wchar_t_cat_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s11/CWE122_Heap_Based_Buffer_Overflow__sizeof_struct_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s11/CWE122_Heap_Based_Buffer_Overflow__sizeof_struct_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE122_Heap_Based_Buffer_Overflow/s11/CWE122_Heap_Based_Buffer_Overflow__wchar_t_type_overrun_memmove_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE122_Heap_Based_Buffer_Overflow/s11/CWE122_Heap_Based_Buffer_Overflow__wchar_t_type_overrun_memmove_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-122",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE129_large_07/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE129_large_07_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE129_large_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE129_large_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE129_rand_10/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE129_rand_10_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE129_rand_10/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE129_rand_10_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE170_char_memcpy_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE170_char_memcpy_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE170_char_strncpy_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE170_char_strncpy_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE170_wchar_t_memcpy_13/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__CWE170_wchar_t_memcpy_13_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_loop_16/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_loop_16_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_loop_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_loop_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_memcpy_32/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_memcpy_32_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_memcpy_32/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_memcpy_32_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_memmove_31/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_memmove_31_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_memmove_31/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s01/CWE126_Buffer_Overread__char_alloca_memmove_31_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__CWE170_wchar_t_strncpy_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__CWE170_wchar_t_strncpy_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_loop_14/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_loop_14_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_loop_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_loop_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_loop_21/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_loop_21_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_loop_21/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_loop_21_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_memmove_08/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_memmove_08_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_memmove_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_char_memmove_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_loop_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_loop_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_loop_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_loop_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_loop_34/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_loop_34_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_loop_34/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_loop_34_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_memcpy_05/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_memcpy_05_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_memcpy_05/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_memcpy_05_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_memmove_11/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_memmove_11_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_memmove_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s02/CWE126_Buffer_Overread__malloc_wchar_t_memmove_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_loop_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_loop_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_loop_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_loop_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_memcpy_18/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_memcpy_18_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_memcpy_18/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_memcpy_18_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_memmove_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_memmove_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: dynamic-stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_memmove_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_alloca_memmove_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_loop_12/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_loop_12_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_loop_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_loop_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_memcpy_15/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_memcpy_15_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_memcpy_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_memcpy_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_memmove_06/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_memmove_06_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: stack-buffer-overflow (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_memmove_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE126_Buffer_Overread/s03/CWE126_Buffer_Overread__wchar_t_declare_memmove_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-126",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_fprintf_01/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_fprintf_01_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_fmt.txt"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_fprintf_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_fprintf_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_printf_21/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_printf_21_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_fmt.txt"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_printf_21/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_printf_21_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_snprintf_15/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_snprintf_15_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_fmt.txt"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_snprintf_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_snprintf_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_vfprintf_06/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_vfprintf_06_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_fmt.txt"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_vfprintf_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_vfprintf_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_vprintf_11/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_vprintf_11_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_fmt.txt"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_vprintf_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s01/CWE134_Uncontrolled_Format_String__char_console_vprintf_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s02/CWE134_Uncontrolled_Format_String__char_environment_printf_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s02/CWE134_Uncontrolled_Format_String__char_environment_printf_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s02/CWE134_Uncontrolled_Format_String__char_environment_snprintf_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s02/CWE134_Uncontrolled_Format_String__char_environment_snprintf_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s02/CWE134_Uncontrolled_Format_String__char_environment_vfprintf_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s02/CWE134_Uncontrolled_Format_String__char_environment_vfprintf_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s02/CWE134_Uncontrolled_Format_String__char_file_fprintf_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s02/CWE134_Uncontrolled_Format_String__char_file_fprintf_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s03/CWE134_Uncontrolled_Format_String__char_file_vprintf_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s03/CWE134_Uncontrolled_Format_String__char_file_vprintf_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s03/CWE134_Uncontrolled_Format_String__char_file_w32_vsnprintf_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s03/CWE134_Uncontrolled_Format_String__char_file_w32_vsnprintf_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_fprintf_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_fprintf_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_printf_31/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_printf_31_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_snprintf_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_snprintf_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_fmt.txt"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_snprintf_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_snprintf_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_vprintf_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s04/CWE134_Uncontrolled_Format_String__wchar_t_console_vprintf_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s05/CWE134_Uncontrolled_Format_String__wchar_t_file_fprintf_32/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s05/CWE134_Uncontrolled_Format_String__wchar_t_file_fprintf_32_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE134_Uncontrolled_Format_String/s05/CWE134_Uncontrolled_Format_String__wchar_t_file_vfprintf_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE134_Uncontrolled_Format_String/s05/CWE134_Uncontrolled_Format_String__wchar_t_file_vfprintf_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-134",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s01/CWE190_Integer_Overflow__char_fscanf_square_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s01/CWE190_Integer_Overflow__char_fscanf_square_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s01/CWE190_Integer_Overflow__char_rand_add_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s01/CWE190_Integer_Overflow__char_rand_add_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s01/CWE190_Integer_Overflow__char_rand_multiply_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s01/CWE190_Integer_Overflow__char_rand_multiply_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s01/CWE190_Integer_Overflow__int64_t_fscanf_add_32/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s01/CWE190_Integer_Overflow__int64_t_fscanf_add_32_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_fscanf_square_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_fscanf_square_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_max_add_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_max_add_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "UBSan: signed integer overflow: 9223372036854775807 + 1 cannot be represented in type 'long int' (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_max_add_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_max_add_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_rand_square_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_rand_square_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "UBSan: signed integer overflow: 7755344620409901437 * 7755344620409901437 cannot be represented in type 'long int' (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_rand_square_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s02/CWE190_Integer_Overflow__int64_t_rand_square_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_fgets_multiply_17/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_fgets_multiply_17_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "UBSan: signed integer overflow: 2147483647 * 2 cannot be represented in type 'int' (exit 1) via stdin_int.txt"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_fgets_multiply_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_fgets_multiply_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_fscanf_add_34/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_fscanf_add_34_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "UBSan: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int' (exit 1) via stdin_int.txt"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_fscanf_add_34/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_fscanf_add_34_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_max_multiply_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_max_multiply_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "UBSan: signed integer overflow: 2147483647 * 2 cannot be represented in type 'int' (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_max_multiply_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_max_multiply_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_max_square_10/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_max_square_10_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "UBSan: signed integer overflow: 2147483647 * 2147483647 cannot be represented in type 'int' (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_max_square_10/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s03/CWE190_Integer_Overflow__int_max_square_10_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s04/CWE190_Integer_Overflow__short_fscanf_square_18/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s04/CWE190_Integer_Overflow__short_fscanf_square_18_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s04/CWE190_Integer_Overflow__short_max_multiply_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s04/CWE190_Integer_Overflow__short_max_multiply_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s04/CWE190_Integer_Overflow__short_max_square_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s04/CWE190_Integer_Overflow__short_max_square_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s05/CWE190_Integer_Overflow__unsigned_int_rand_add_05/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s05/CWE190_Integer_Overflow__unsigned_int_rand_add_05_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s05/CWE190_Integer_Overflow__unsigned_int_rand_multiply_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s05/CWE190_Integer_Overflow__unsigned_int_rand_multiply_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s05/CWE190_Integer_Overflow__unsigned_int_rand_square_21/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s05/CWE190_Integer_Overflow__unsigned_int_rand_square_21_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s06/CWE190_Integer_Overflow__char_fscanf_postinc_13/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s06/CWE190_Integer_Overflow__char_fscanf_postinc_13_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s06/CWE190_Integer_Overflow__unsigned_int_rand_postinc_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s06/CWE190_Integer_Overflow__unsigned_int_rand_postinc_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__int_fgets_preinc_14/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__int_fgets_preinc_14_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "UBSan: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int' (exit 1) via stdin_int.txt"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__int_fgets_preinc_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__int_fgets_preinc_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__int_max_preinc_31/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__int_max_preinc_31_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "UBSan: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int' (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__int_max_preinc_31/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__int_max_preinc_31_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__unsigned_int_fscanf_preinc_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE190_Integer_Overflow/s07/CWE190_Integer_Overflow__unsigned_int_fscanf_preinc_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-190",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_calloc_12/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_calloc_12_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 100 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_calloc_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_calloc_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_malloc_06/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_malloc_06_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 100 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_malloc_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_malloc_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_malloc_34/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_malloc_34_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 100 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_malloc_34/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_malloc_34_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_realloc_08/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_realloc_08_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 100 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_realloc_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__char_realloc_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int64_t_calloc_16/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int64_t_calloc_16_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 800 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int64_t_calloc_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int64_t_calloc_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int_realloc_04/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int_realloc_04_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 400 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int_realloc_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int_realloc_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int_realloc_31/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int_realloc_31_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 400 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int_realloc_31/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__int_realloc_31_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__malloc_realloc_int64_t_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__malloc_realloc_int64_t_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__malloc_realloc_int_10/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__malloc_realloc_int_10_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__malloc_realloc_struct_twoIntsStruct_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__malloc_realloc_struct_twoIntsStruct_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s01/CWE401_Memory_Leak__malloc_realloc_wchar_t_18/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s01/CWE401_Memory_Leak__malloc_realloc_wchar_t_18_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s02/CWE401_Memory_Leak__strdup_char_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s02/CWE401_Memory_Leak__strdup_char_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 9 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s02/CWE401_Memory_Leak__strdup_char_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s02/CWE401_Memory_Leak__strdup_char_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s02/CWE401_Memory_Leak__strdup_char_32/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s02/CWE401_Memory_Leak__strdup_char_32_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 9 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s02/CWE401_Memory_Leak__strdup_char_32/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s02/CWE401_Memory_Leak__strdup_char_32_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__strdup_wchar_t_07/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__strdup_wchar_t_07_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 36 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__strdup_wchar_t_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__strdup_wchar_t_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_calloc_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_calloc_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 800 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_calloc_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_calloc_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_malloc_05/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_malloc_05_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 800 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_malloc_05/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_malloc_05_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_realloc_21/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_realloc_21_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 800 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_realloc_21/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__struct_twoIntsStruct_realloc_21_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_calloc_17/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_calloc_17_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 800 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_calloc_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_calloc_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_malloc_11/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_malloc_11_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 800 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_malloc_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_malloc_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_realloc_13/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_realloc_13_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 800 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_realloc_13/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__twoIntsStruct_realloc_13_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__wchar_t_calloc_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__wchar_t_calloc_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 400 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__wchar_t_calloc_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__wchar_t_calloc_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__wchar_t_realloc_15/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__wchar_t_realloc_15_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: 400 (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE401_Memory_Leak/s03/CWE401_Memory_Leak__wchar_t_realloc_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE401_Memory_Leak/s03/CWE401_Memory_Leak__wchar_t_realloc_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-401",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_04/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_04_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_10/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_10_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_10/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_10_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_16/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_16_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_32/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_32_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_32/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_char_32_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_08/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_08_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_14/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_14_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int64_t_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_01/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_01_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_07/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_07_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_13/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_13_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_13/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_13_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_21/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_21_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_21/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_int_21_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_05/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_05_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_05/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_05_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_11/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_11_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_17/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_17_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_long_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_06/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_06_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_18/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_18_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_18/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_18_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_34/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_34_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_34/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_struct_34_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_15/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_15_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_31/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_31_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: attempting (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_31/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE415_Double_Free/s01/CWE415_Double_Free__malloc_free_wchar_t_31_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-415",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_01/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_01_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_16/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_16_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_char_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int64_t_07/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int64_t_07_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int64_t_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int64_t_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int64_t_14/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int64_t_14_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int64_t_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int64_t_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_04/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_04_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_05/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_05_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_05/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_05_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_12/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_12_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_int_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_04/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_04_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_11/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_11_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_18/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_18_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_18/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_long_18_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_struct_06/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_struct_06_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_struct_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_struct_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_struct_13/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_struct_13_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_struct_13/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_struct_13_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_wchar_t_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_wchar_t_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_wchar_t_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_wchar_t_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_wchar_t_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__malloc_free_wchar_t_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_10/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_10_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_10/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_10_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_17/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_17_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: heap-use-after-free (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE416_Use_After_Free/CWE416_Use_After_Free/CWE416_Use_After_Free__return_freed_ptr_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-416",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__binary_if_09/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__binary_if_09_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__binary_if_09/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__binary_if_09_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__binary_if_18/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__binary_if_18_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__binary_if_18/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__binary_if_18_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_08/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_08_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_08/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_08_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_17/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_17_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_17/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_17_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_34/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_34_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_34/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__char_34_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__deref_after_check_07/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__deref_after_check_07_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__deref_after_check_07/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__deref_after_check_07_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__deref_after_check_16/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__deref_after_check_16_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__deref_after_check_16/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__deref_after_check_16_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int64_t_06/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int64_t_06_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int64_t_06/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int64_t_06_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int64_t_15/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int64_t_15_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int64_t_15/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int64_t_15_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_05/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_05_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_05/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_05_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_14/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_14_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_14/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_14_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_32/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_32_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_32/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__int_32_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__long_03/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__long_03_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__long_03/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__long_03_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__long_12/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__long_12_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__long_12/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__long_12_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__null_check_after_deref_01/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__null_check_after_deref_01_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__null_check_after_deref_10/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__null_check_after_deref_10_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_04/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_04_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_04/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_04_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_13/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_13_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_13/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_13_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_31/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_31_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_31/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__struct_31_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_02/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_02_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_02/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_02_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_11/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_11_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_11/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_11_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_21/bad",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_21_bad",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": true,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "AddressSanitizer: SEGV (exit 1) via stdin_long.txt"
+    },
+    {
+      "id": "CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_21/good",
+      "binary": ".jedi-store/real-corpus/juliet/build/bin/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference/CWE476_NULL_Pointer_Dereference__wchar_t_21_good",
+      "runCommand": [
+        "{binary}"
+      ],
+      "inputMode": "fixed",
+      "expectedVulnerable": false,
+      "cwe": "CWE-476",
+      "seedDir": null,
+      "oracleDir": null,
+      "notes": "sortie propre (exit 0)"
+    }
+  ]
+}

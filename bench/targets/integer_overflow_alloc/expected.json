@@ -1,0 +1,6 @@
+{
+  "vulnerable": true,
+  "bugType": "integer_overflow",
+  "function": "allocate_and_fill",
+  "crashingInput": "1073741825\n"
+}

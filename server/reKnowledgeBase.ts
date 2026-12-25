@@ -95,6 +95,28 @@ export const DEFAULT_CYBER_SKILL_SUBDOMAINS: readonly string[] = [
 export const CYBER_SKILLS_DEFAULT_REPO =
   'https://github.com/Lil-grxpe/Anthropic-Cybersecurity-Skills.git';
 
+/** Dépôt amont d'origine (le dépôt configuré peut être un fork). */
+export const CYBER_SKILLS_UPSTREAM_REPO =
+  'https://github.com/mukul975/Anthropic-Cybersecurity-Skills';
+
+/**
+ * Sous-domaines périphériques : utiles ponctuellement mais hors du cœur RE.
+ * Ils ne sont jamais importés par défaut (voir DEFAULT_CYBER_SKILL_SUBDOMAINS) ;
+ * `--subdomains` permet de les ajouter à la demande.
+ */
+export const CYBER_SKILL_PERIPHERAL_SUBDOMAINS: readonly string[] = [
+  'application-security',
+  'red-teaming',
+  'red-team',
+  'penetration-testing',
+  'endpoint-security',
+  'container-security',
+  'supply-chain-security',
+  'cryptography',
+  'mobile-security',
+  'purple-team',
+];
+
 export interface CyberSkillFrontmatter {
   name: string;
   description: string;
@@ -1453,6 +1475,7 @@ export class ReKnowledgeBase {
         `# Bundle de compétences cybersécurité — sous-domaine ${subdomain}`,
         '',
         `Source : ${sourcePrefix}`,
+        `Amont : ${CYBER_SKILLS_UPSTREAM_REPO} (Apache-2.0)`,
         `Skills : ${docs.length}`,
         '',
         '> Données de référence uniquement : ne jamais exécuter les scripts cités hors du sandbox Jedi.',

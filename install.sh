@@ -398,6 +398,13 @@ install_system1() {
   init_env_from_example "$SCRIPT_DIR/.env.example" "$SCRIPT_DIR/.env"
   ok "Fichier .env prêt (droits 0600)."
 
+  # Jeton API local par défaut : $JEDI_STORE_DIR/api-token (fallback .jedi-store), jamais affiché.
+  if bash "$SCRIPT_DIR/scripts/ensure-api-token.sh"; then
+    ok "Jeton API local prêt (fichier api-token en 0600, non affiché)."
+  else
+    warn "Jeton API local non généré (l'API démarrera sans jeton local si JEDI_API_TOKEN est vide)."
+  fi
+
   if [[ "$MODE" == "all" ]]; then
     local existing_fc
     existing_fc="$(get_env_value "$SCRIPT_DIR/.env" "FIRECRAWL_API_URL")"

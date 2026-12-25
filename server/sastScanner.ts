@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { scanWithSemgrep, type SemgrepScanResult } from './semgrepAdapter.ts';
 
 export type SastSeverity = 'critique' | 'elevee' | 'moyenne' | 'faible';
 
@@ -32,6 +33,32 @@ export interface SastScanReport {
   bySeverity: Record<SastSeverity, number>;
   findings: SastFinding[];
   note: string;
+  /** Moteur effectivement utilisé pour ce scan. */
+  engine?: 'regex' | 'semgrep';
+  /** Trace honnête de la tentative Semgrep (disponibilité, repli, erreurs). */
+  semgrep?: {
+    available: boolean;
+    version?: string;
+    reason?: string;
+    errors?: string[];
+  };
+}
+
+export interface SastScanOptions {
+  targetPath: string;
+  maxFiles?: number;
+  maxFindings?: number;
+  maxFileBytes?: number;
+  /**
+   * Préfère le moteur sémantique Semgrep puis retombe sur le scanner regex
+   * si Semgrep est absent, échoue ou renvoie une sortie inexploitable.
+   */
+  preferSemgrep?: boolean;
+  semgrepTimeoutMs?: number;
+  semgrepMaxBuffer?: number;
+  semgrepExecutable?: string;
+  /** Périmètre déjà vérifié par l'appelant, transmis au refus de chemin Semgrep. */
+  allowedRoot?: string;
 }
 
 const IGNORED_DIRS = new Set([
@@ -274,16 +301,24 @@ async function collectFiles(
   return { files, skipped, truncated };
 }
 
+function countBySeverity(findings: readonly SastFinding[]): Record<SastSeverity, number> {
+  const bySeverity: Record<SastSeverity, number> = {
+    critique: 0,
+    elevee: 0,
+    moyenne: 0,
+    faible: 0,
+  };
+  for (const f of findings) {
+    bySeverity[f.severity]++;
+  }
+  return bySeverity;
+}
+
 /**
- * Independent lightweight pattern scanner (no LLM, read-only).
- * Acts as a blind-spot guardrail complementing A/B/C triage passes.
+ * Independent regex pattern scanner (no LLM, read-only), historique et
+ * conservé comme filet de sécurité / fallback hors Semgrep.
  */
-export async function runIndependentSastScan(options: {
-  targetPath: string;
-  maxFiles?: number;
-  maxFindings?: number;
-  maxFileBytes?: number;
-}): Promise<SastScanReport> {
+async function runRegexSastScan(options: SastScanOptions): Promise<SastScanReport> {
   const maxFiles = Math.max(1, Math.min(options.maxFiles ?? 100, 300));
   const maxFindings = Math.max(1, Math.min(options.maxFindings ?? 80, 200));
   const maxFileBytes = Math.max(4096, Math.min(options.maxFileBytes ?? 1_500_000, 4_000_000));
@@ -361,16 +396,6 @@ export async function runIndependentSastScan(options: {
     }
   }
 
-  const bySeverity: Record<SastSeverity, number> = {
-    critique: 0,
-    elevee: 0,
-    moyenne: 0,
-    faible: 0,
-  };
-  for (const f of findings) {
-    bySeverity[f.severity]++;
-  }
-
   return {
     targetPath: options.targetPath,
     filesScanned,
@@ -378,11 +403,84 @@ export async function runIndependentSastScan(options: {
     truncated,
     rulesApplied: SAST_RULES.length,
     totalFindings: findings.length,
-    bySeverity,
+    bySeverity: countBySeverity(findings),
     findings,
     note:
       'Scan indépendant par motifs (sans modèle IA) servant de filet anti-angles-morts : ' +
       'une alerte est un indice à vérifier, jamais une preuve de vulnérabilité ; ' +
       'un scan vide ne remplace pas l’analyse A/B/C ni la relecture humaine ciblée.',
+    engine: 'regex',
   };
+}
+
+function reportFromSemgrep(targetPath: string, sg: SemgrepScanResult): SastScanReport {
+  const findings: SastFinding[] = sg.findings.map((f) => ({
+    ruleId: f.ruleId,
+    severity: f.severity,
+    category: f.category,
+    description: f.description,
+    file: f.file,
+    line: f.line,
+    snippet: f.snippet,
+  }));
+  const errorNote =
+    sg.errors.length > 0 ? ` ${sg.errors.length} erreur(s) Semgrep consignée(s) (scan possiblement partiel).` : '';
+  return {
+    targetPath,
+    filesScanned: sg.filesScanned,
+    filesSkipped: sg.errors.length,
+    truncated: sg.truncated,
+    rulesApplied: sg.rulesApplied,
+    totalFindings: findings.length,
+    bySeverity: countBySeverity(findings),
+    findings,
+    note:
+      'Scan SAST sémantique via Semgrep (--config auto) : règles externes, sortie JSON bornée ; ' +
+      'une alerte reste un indice à confirmer, pas une preuve de vulnérabilité.' +
+      errorNote,
+    engine: 'semgrep',
+    semgrep: { available: true, errors: sg.errors },
+  };
+}
+
+/**
+ * Independent lightweight SAST scanner (no LLM, read-only).
+ * Par défaut, conserve le scanner regex historique. Avec `preferSemgrep: true`,
+ * tente d'abord Semgrep puis retombe sur le scanner regex si Semgrep est absent
+ * ou échoue (limitation explicite dans le rapport).
+ */
+export async function runIndependentSastScan(options: SastScanOptions): Promise<SastScanReport> {
+  if (!options.preferSemgrep) {
+    return runRegexSastScan(options);
+  }
+
+  const maxFindings = Math.max(1, Math.min(options.maxFindings ?? 80, 200));
+  const sg = await scanWithSemgrep({
+    targetPath: options.targetPath,
+    allowedRoot: options.allowedRoot ?? options.targetPath,
+    timeoutMs: options.semgrepTimeoutMs,
+    maxBuffer: options.semgrepMaxBuffer,
+    maxFindings,
+    executable: options.semgrepExecutable,
+  });
+
+  if (sg.available && sg.ok) {
+    return reportFromSemgrep(options.targetPath, sg);
+  }
+
+  const fallback = await runRegexSastScan(options);
+  const reason = sg.reason ?? 'résultat Semgrep inexploitable';
+  return {
+    ...fallback,
+    engine: 'regex',
+    semgrep: { available: sg.available, reason, errors: sg.errors },
+    note: `${fallback.note} Semgrep indisponible ou en échec (${reason}) : repli sur le scanner regex.`,
+  };
+}
+
+/**
+ * Variante hybride explicite : Semgrep sémantique en priorité, fallback regex.
+ */
+export async function runHybridSastScan(options: Omit<SastScanOptions, 'preferSemgrep'>): Promise<SastScanReport> {
+  return runIndependentSastScan({ ...options, preferSemgrep: true });
 }

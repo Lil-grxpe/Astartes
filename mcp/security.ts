@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { supportsLinuxUnshare } from '../server/sandboxRunner.ts';
 import { assertRemoteTargetAllowedAsync } from '../server/securityPolicy.ts';
+import type {
+  EvidenceLevel,
+  EvidenceManifest,
+  EvidenceReplaySpec,
+  EvidenceReplayStatus,
+} from '../src/types/audit.ts';
 
 export const DEFAULT_MAX_OUTPUT_BYTES = 48 * 1024;
 export const MIN_OUTPUT_BYTES = 4 * 1024;
@@ -229,6 +235,37 @@ export function getMaxOutputBytes(env: NodeJS.ProcessEnv = process.env): number 
   return Math.max(MIN_OUTPUT_BYTES, Math.min(MAX_OUTPUT_BYTES, Math.floor(raw)));
 }
 
+export const MAX_API_TOKEN_LENGTH = 512;
+
+/**
+ * Résout le jeton API côté client MCP :
+ * 1. `JEDI_API_TOKEN` s'il est défini et non vide ;
+ * 2. sinon le fichier `$JEDI_STORE_DIR/api-token` (0600 côté serveur).
+ *
+ * Le jeton est trimmé, borné à 512 caractères, et la fonction reste
+ * silencieuse (retourne '') si le fichier est absent ou illisible.
+ */
+export function resolveJediApiToken(
+  env: NodeJS.ProcessEnv = process.env,
+  storeDir?: string,
+): string {
+  const rawEnv = typeof env.JEDI_API_TOKEN === 'string' ? env.JEDI_API_TOKEN.trim() : '';
+  if (rawEnv) {
+    return rawEnv.length <= MAX_API_TOKEN_LENGTH ? rawEnv : '';
+  }
+  const explicitDir = typeof storeDir === 'string' ? storeDir.trim() : '';
+  const envDir = typeof env.JEDI_STORE_DIR === 'string' ? env.JEDI_STORE_DIR.trim() : '';
+  const baseDir = path.resolve(explicitDir || envDir || path.join(process.cwd(), '.jedi-store'));
+  const tokenPath = path.join(baseDir, 'api-token');
+  try {
+    const content = fs.readFileSync(tokenPath, 'utf8').trim();
+    if (!content || content.length > MAX_API_TOKEN_LENGTH) return '';
+    return content;
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Serializes a tool result into a strictly bounded UTF-8 JSON string so
  * large Ghidra/xref/objdump dumps never overflow the LLM context window.
@@ -381,7 +418,15 @@ export interface EvidenceRecord {
   outputSha256: string;
   normalizedOutput: string;
   createdAt: string;
+  level: EvidenceLevel;
+  replayStatus: EvidenceReplayStatus;
+  manifest: EvidenceManifest | null;
+  replaySpec: EvidenceReplaySpec | null;
+  replayJustification: string | null;
+  replayedAt: string | null;
 }
+
+export type EvidenceRecordSummary = Omit<EvidenceRecord, 'normalizedOutput' | 'replaySpec'>;
 
 function normalizeWhitespace(value: string): string {
   return value.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -390,7 +435,7 @@ function normalizeWhitespace(value: string): string {
 export interface EvidencePersistence {
   save: (record: EvidenceRecord) => void;
   get: (id: string) => EvidenceRecord | null;
-  list: (limit: number) => Array<Omit<EvidenceRecord, 'normalizedOutput'>>;
+  list: (limit: number) => EvidenceRecordSummary[];
 }
 
 export class EvidenceLedger {
@@ -412,6 +457,12 @@ export class EvidenceLedger {
     signal?: string | null;
     timedOut?: boolean;
     networkIsolated: boolean;
+    level?: EvidenceLevel;
+    replayStatus?: EvidenceReplayStatus;
+    manifest?: EvidenceManifest | null;
+    replaySpec?: EvidenceReplaySpec | null;
+    replayJustification?: string | null;
+    replayedAt?: string | null;
   }): EvidenceRecord {
     const rawCombined = [input.stdout ?? '', input.stderr ?? '', input.extraText ?? '']
       .filter((s) => s.length > 0)
@@ -431,6 +482,12 @@ export class EvidenceLedger {
       outputSha256,
       normalizedOutput: normalizeWhitespace(rawCombined),
       createdAt: new Date().toISOString(),
+      level: input.level ?? 'E1',
+      replayStatus: input.replayStatus ?? 'not_replayed',
+      manifest: input.manifest ?? null,
+      replaySpec: input.replaySpec ?? null,
+      replayJustification: input.replayJustification ?? null,
+      replayedAt: input.replayedAt ?? null,
     };
 
     this.records.set(id, entry);
@@ -464,7 +521,7 @@ export class EvidenceLedger {
     return this.records.size;
   }
 
-  listSummaries(limit = 20): Array<Omit<EvidenceRecord, 'normalizedOutput'>> {
+  listSummaries(limit = 20): EvidenceRecordSummary[] {
     const cap = Math.max(1, Math.min(limit, 50));
     if (this.persistence) {
       return this.persistence.list(cap);
@@ -473,7 +530,34 @@ export class EvidenceLedger {
     return ids
       .map((id) => this.records.get(id))
       .filter((r): r is EvidenceRecord => Boolean(r))
-      .map(({ normalizedOutput: _omitted, ...rest }) => rest);
+      .map(({ normalizedOutput: _out, replaySpec: _spec, ...rest }) => rest);
+  }
+
+  /**
+   * Met à jour le résultat d'un rejeu pour une preuve existante (niveau,
+   * statut, justification, horodatage) et persiste la fiche complète.
+   */
+  updateEvidenceReplay(
+    evidenceId: string,
+    patch: {
+      level: EvidenceLevel;
+      replayStatus: EvidenceReplayStatus;
+      replayJustification?: string | null;
+      replayedAt?: string | null;
+    },
+  ): EvidenceRecord | null {
+    const existing = this.get(evidenceId);
+    if (!existing) return null;
+    const updated: EvidenceRecord = {
+      ...existing,
+      level: patch.level,
+      replayStatus: patch.replayStatus,
+      replayJustification: patch.replayJustification ?? existing.replayJustification,
+      replayedAt: patch.replayedAt ?? new Date().toISOString(),
+    };
+    this.records.set(updated.id, updated);
+    this.persistence?.save(updated);
+    return updated;
   }
 
   /**

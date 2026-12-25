@@ -37,6 +37,11 @@ import { runLightweightSymbolicSeedHelper, type SymbolicTemplateKind } from '../
 import { inspectProtectionSurface } from '../server/protectionInspector.ts';
 import { getReKnowledgeBase } from '../server/reKnowledgeBase.ts';
 import {
+  Blackboard,
+  type BlackboardEdgeInput,
+  type BlackboardNodeInput,
+} from '../server/blackboard.ts';
+import {
   BUILTIN_EVAL_CASES,
   evaluateTrajectoriesAgainstSuite,
   exportVerifiedTrajectoriesJsonl,
@@ -152,6 +157,8 @@ COMMANDES:
   web-probe <fichier> [--timeout ms]      Sondes web avancées (SQLi/SSTI/SSRF/JWT/CORS/race/traversal)
   runs [--limit 15]                       Liste les campagnes persistées dans SQLite WAL
   corpus                                  Affiche les statistiques du corpus de fuzzing continu (CAS)
+  blackboard [--project id] [--node f.json|json] [--edge f.json] [--query texte] [--neighbors id [--depth n]] [--export out.json] [--import in.json] [--summary] [--remove]
+                                           Graphe d'état partagé entre agents (nœuds/arêtes typés + provenance) persisté dans SQLite
 `);
 }
 
@@ -228,6 +235,98 @@ async function main(): Promise<void> {
     const out = { stats: store.getStorageStats(), targets: store.listAllCorpusStats() };
     console.log(JSON.stringify(out, null, 2));
     return;
+  }
+
+  if (command === 'blackboard') {
+    const readJsonArg = (value: string, label: string): unknown => {
+      const trimmed = value.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          return JSON.parse(trimmed);
+        } catch (err) {
+          throw new Error(
+            `${label} : JSON inline invalide (${err instanceof Error ? err.message : String(err)})`,
+          );
+        }
+      }
+      const filePath = path.resolve(value);
+      if (!fs.existsSync(filePath)) throw new Error(`${label} : fichier introuvable : ${filePath}`);
+      try {
+        return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      } catch (err) {
+        throw new Error(
+          `${label} : JSON invalide dans ${filePath} (${err instanceof Error ? err.message : String(err)})`,
+        );
+      }
+    };
+    const printResult = (value: unknown): void => {
+      console.log(JSON.stringify(value, null, 2));
+    };
+
+    const board = new Blackboard();
+    try {
+      const projectId = typeof flags.project === 'string' ? flags.project : undefined;
+      const requireProject = (): string => {
+        if (!projectId) throw new Error('--project <id> requis pour cette opération');
+        return projectId;
+      };
+      let acted = false;
+
+      if (typeof flags.node === 'string') {
+        const raw = readJsonArg(flags.node, '--node');
+        const inputs = (Array.isArray(raw) ? raw : [raw]) as BlackboardNodeInput[];
+        const nodes = inputs.map((input) => board.upsertNode(input));
+        printResult(nodes.length === 1 ? nodes[0] : nodes);
+        acted = true;
+      }
+      if (typeof flags.edge === 'string') {
+        const raw = readJsonArg(flags.edge, '--edge');
+        const inputs = (Array.isArray(raw) ? raw : [raw]) as BlackboardEdgeInput[];
+        const edges = inputs.map((input) => board.addEdge(input));
+        printResult(edges.length === 1 ? edges[0] : edges);
+        acted = true;
+      }
+      if (typeof flags.query === 'string') {
+        printResult(board.listNodes({ projectId: requireProject(), query: flags.query }));
+        acted = true;
+      }
+      if (typeof flags.neighbors === 'string') {
+        const depth = typeof flags.depth === 'string' ? Number(flags.depth) : undefined;
+        printResult(board.neighbors(flags.neighbors, { depth }));
+        acted = true;
+      }
+      if (typeof flags.export === 'string') {
+        const exported = board.exportProject(requireProject());
+        const outPath = path.resolve(flags.export);
+        fs.writeFileSync(outPath, `${JSON.stringify(exported, null, 2)}\n`, 'utf8');
+        printResult({ exported: outPath, nodes: exported.nodes.length, edges: exported.edges.length });
+        acted = true;
+      }
+      if (typeof flags.import === 'string') {
+        const raw = readJsonArg(flags.import, '--import');
+        printResult(
+          board.importProject(raw, { projectId, replace: Boolean(flags.replace) }),
+        );
+        acted = true;
+      }
+      if (flags.summary) {
+        printResult(board.summarizeProject(requireProject()));
+        acted = true;
+      }
+      if (flags.remove) {
+        printResult(board.removeProject(requireProject()));
+        acted = true;
+      }
+      if (!acted) {
+        console.error(
+          'Usage: npm run cli -- blackboard [--node f.json|json] [--edge f.json] [--query texte --project id] [--neighbors id [--depth n]] [--export out.json --project id] [--import in.json [--replace] [--project id]] [--summary --project id] [--remove --project id]',
+        );
+        process.exitCode = 1;
+      }
+      return;
+    } finally {
+      board.close();
+    }
   }
 
   if (command === 'slice') {

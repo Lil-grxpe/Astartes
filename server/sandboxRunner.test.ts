@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import path from 'node:path';
 import {
   buildSanitizedEnv,
@@ -7,6 +8,7 @@ import {
   parseNodeCoverageTable,
   parseTapOutput,
   resolveSafePath,
+  supportsLinuxUnshare,
   verifyPatchInSandbox,
 } from './sandboxRunner';
 
@@ -175,6 +177,54 @@ class TestNet(unittest.TestCase):
   assert.equal(res.isolation.networkIsolated, true);
   assert.ok(res.isolation.namespaces.includes('CLONE_NEWNET'));
   assert.equal(res.results[0].status, 'passed');
+});
+
+test('executeInSandbox blocks loopback TCP to a live host listener when network isolation is enabled', async (t) => {
+  if (!(await supportsLinuxUnshare())) {
+    t.skip('Linux unshare unavailable: loopback isolation test skipped');
+    return;
+  }
+
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('host-listener-reachable');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const port = address.port;
+
+  try {
+    const res = await executeInSandbox({
+      language: 'python',
+      // Pas de mock loopback : on vérifie le réseau réellement coupé par défaut.
+      options: { blockNetwork: true, enableLoopbackMock: false },
+      sourceCode: `import socket\ndef probe(port):\n    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n    s.settimeout(1.0)\n    try:\n        s.connect(("127.0.0.1", port))\n        return "connected"\n    except OSError as exc:\n        return "blocked:" + type(exc).__name__\n    finally:\n        s.close()\n`,
+      testCode: `import unittest
+from target_module import probe
+
+class TestNet(unittest.TestCase):
+    def test_SC_01_loopback_must_be_blocked(self):
+        result = probe(${port})
+        self.assertTrue(result.startswith("blocked:"), result)
+`,
+      scenarios: [
+        {
+          id: 'SC-01',
+          title: 'Blocage TCP loopback en mode isolé',
+          category: 'security',
+          rationale: 'ISO réseau par défaut même vers 127.0.0.1',
+          inputSummary: `127.0.0.1:${port}`,
+        },
+      ],
+    });
+
+    assert.equal(res.isolation.networkIsolated, true);
+    assert.ok(res.isolation.namespaces.includes('CLONE_NEWNET'));
+    assert.equal(res.results[0].status, 'passed', res.rawOutput);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test('executeInSandbox mounts full ELF binary read-only and executes dlopen harness with Sanitizers', async () => {

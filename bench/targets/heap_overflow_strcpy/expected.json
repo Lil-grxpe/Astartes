@@ -1,0 +1,6 @@
+{
+  "vulnerable": true,
+  "bugType": "heap_overflow",
+  "function": "store_line",
+  "crashingInput": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
+}

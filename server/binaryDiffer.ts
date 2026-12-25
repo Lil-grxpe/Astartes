@@ -5,6 +5,11 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { GhidraDecompiledFunction } from '../src/types/audit.ts';
 import { runGhidraAnalysis } from './ghidraRunner.ts';
+import {
+  computeSecurityCheckDelta,
+  type SecurityCheckDelta,
+  type SecurityFunctionSummary,
+} from './structuralDiff.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -106,6 +111,8 @@ export interface FunctionDiffEntry {
   priorityScore: number;
   reasons: string[];
   unifiedDiff?: string;
+  /** Delta structurel des contrôles de sécurité (enrichissement optionnel additif). */
+  structuralDelta?: SecurityCheckDelta;
 }
 
 export interface BinaryDiffReport {
@@ -178,6 +185,76 @@ function buildUnifiedSnippet(nameA: string, textA: string, nameB: string, textB:
     }
   }
   return out.join('\n');
+}
+
+const CONTROL_KEYWORDS = new Set([
+  'if',
+  'for',
+  'while',
+  'switch',
+  'return',
+  'sizeof',
+  'catch',
+  'function',
+  'do',
+  'else',
+  'defined',
+  'typeof',
+]);
+
+function collectSecurityCalls(fn: DiffFunctionSummary): string[] {
+  const calls = new Set<string>();
+  for (const c of fn.callees ?? []) {
+    const trimmed = c.trim();
+    if (trimmed) calls.add(trimmed);
+  }
+  for (const m of fn.bodyText.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+    const name = m[1];
+    if (!CONTROL_KEYWORDS.has(name.toLowerCase())) calls.add(name);
+  }
+  // Appels en désassemblage (objdump/ARM) même si `callees` n'est pas fourni.
+  for (const m of fn.bodyText.matchAll(
+    /\b(?:callq?|bl|jal)\s+(?:[0-9a-fA-Fx]+\s+)?<?([A-Za-z_][A-Za-z0-9_.@$]*)>?/g,
+  )) {
+    const name = m[1].replace(/^[_]+/, '');
+    if (name && !/^(?:rax|rbx|rcx|rdx|rsi|rdi|rsp|rbp|r8|r9|r10|r11|r12|r13|r14|r15)$/i.test(name)) {
+      calls.add(name);
+    }
+  }
+  return Array.from(calls);
+}
+
+function estimateStackSize(bodyText: string): number {
+  let max = 0;
+  for (const m of bodyText.matchAll(
+    /\bsub\s+(?:rsp|esp|sp)\s*,\s*(?:sp\s*,\s*)?#?(0x[0-9a-fA-F]+|\d+)/g,
+  )) {
+    const raw = m[1];
+    const value = raw.toLowerCase().startsWith('0x')
+      ? Number.parseInt(raw.slice(2), 16)
+      : Number.parseInt(raw, 10);
+    if (Number.isFinite(value) && value > max && value < 16 * 1024 * 1024) max = value;
+  }
+  return max;
+}
+
+/**
+ * Convertit un résumé de fonction du differ en entrée du diff structurel
+ * (un bloc synthétique portant les appels reconnus, branches et pile estimée).
+ */
+export function toSecurityFunctionSummary(fn: DiffFunctionSummary): SecurityFunctionSummary {
+  const branches = fn.cfg ? fn.cfg.branches : computeCfgSignature(fn.bodyText, fn.callees).branches;
+  return {
+    name: fn.name,
+    blocks: [
+      {
+        address: '0',
+        calls: collectSecurityCalls(fn),
+        branches,
+        stackSize: estimateStackSize(fn.bodyText),
+      },
+    ],
+  };
 }
 
 function extractRiskyCalls(text: string, callees: string[]): string[] {
@@ -284,6 +361,15 @@ function scoreDiffEntry(entry: Omit<FunctionDiffEntry, 'priorityScore' | 'reason
     score += Math.min(10, entry.newStrings.length * 3);
     reasons.push(`${entry.newStrings.length} nouvelle(s) chaîne(s) référencée(s)`);
   }
+  if (entry.structuralDelta) {
+    const sd = entry.structuralDelta;
+    if (sd.removedChecks.length > 0) {
+      reasons.push(`Contrôles de sécurité retirés : ${sd.removedChecks.join(', ')} (risque ${sd.risk})`);
+    }
+    if (sd.addedChecks.length > 0) {
+      reasons.push(`Contrôles de sécurité ajoutés : ${sd.addedChecks.join(', ')}`);
+    }
+  }
 
   return {
     ...entry,
@@ -295,6 +381,7 @@ function scoreDiffEntry(entry: Omit<FunctionDiffEntry, 'priorityScore' | 'reason
 export function diffFunctionSets(
   fnsA: DiffFunctionSummary[],
   fnsB: DiffFunctionSummary[],
+  options: { includeStructuralDelta?: boolean } = {},
 ): {
   stats: BinaryDiffReport['stats'];
   topAuditTargets: FunctionDiffEntry[];
@@ -302,6 +389,16 @@ export function diffFunctionSets(
   modifiedFunctions: FunctionDiffEntry[];
   removedFunctions: string[];
 } {
+  const includeStructuralDelta = options.includeStructuralDelta !== false;
+  const structuralFor = (
+    oldFn: DiffFunctionSummary | null,
+    newFn: DiffFunctionSummary | null,
+  ): { structuralDelta?: SecurityCheckDelta } => {
+    if (!includeStructuralDelta) return {};
+    const oldSummary = oldFn ? toSecurityFunctionSummary(oldFn) : { name: newFn?.name ?? '', blocks: [] };
+    const newSummary = newFn ? toSecurityFunctionSummary(newFn) : { name: oldFn?.name ?? '', blocks: [] };
+    return { structuralDelta: computeSecurityCheckDelta(oldSummary, newSummary) };
+  };
   enrichCfgNeighborhoodHashes(fnsA);
   enrichCfgNeighborhoodHashes(fnsB);
   const mapA = new Map<string, DiffFunctionSummary>();
@@ -347,6 +444,7 @@ export function diffFunctionSets(
         newRiskyCalls,
         newStrings,
         unifiedDiff: buildUnifiedSnippet(fA.name, fA.bodyText, fB.name, fB.bodyText),
+        ...structuralFor(fA, fB),
       }),
     );
   }
@@ -388,6 +486,7 @@ export function diffFunctionSets(
             newRiskyCalls: bestMatch.riskyCalls.filter((c) => !setRiskA.has(c)),
             newStrings: bestMatch.strings.filter((s) => !setStrA.has(s)).slice(0, 8),
             unifiedDiff: buildUnifiedSnippet(fA.name, fA.bodyText, bestMatch.name, bestMatch.bodyText),
+            ...structuralFor(fA, bestMatch),
           }),
         );
       }
@@ -408,6 +507,7 @@ export function diffFunctionSets(
         similarity: 0,
         newRiskyCalls: fB.riskyCalls,
         newStrings: fB.strings.slice(0, 8),
+        ...structuralFor(null, fB),
       }),
     );
   }
@@ -443,6 +543,7 @@ export async function diffBinaries(params: {
   binaryPathA: string;
   binaryPathB: string;
   useGhidra?: boolean;
+  includeStructuralDelta?: boolean;
 }): Promise<BinaryDiffReport> {
   const pathA = path.resolve(params.binaryPathA);
   const pathB = path.resolve(params.binaryPathB);
@@ -457,7 +558,9 @@ export async function diffBinaries(params: {
       runGhidraAnalysis({ binaryPath: pathB, timeoutMs: 90_000 }).catch(() => null),
     ]);
     if (gA?.available && gB?.available && gA.functions.length > 0 && gB.functions.length > 0) {
-      const diff = diffFunctionSets(fromGhidraFunctions(gA.functions), fromGhidraFunctions(gB.functions));
+      const diff = diffFunctionSets(fromGhidraFunctions(gA.functions), fromGhidraFunctions(gB.functions), {
+        includeStructuralDelta: params.includeStructuralDelta,
+      });
       limitations.push('Appariement heuristique par nom/tokens pseudo-C (non équivalent à un isomorphisme de graphe BinDiff complet).');
       return {
         fileA: path.basename(pathA),
@@ -476,7 +579,9 @@ export async function diffBinaries(params: {
     extractFunctionsWithObjdump(pathA),
     extractFunctionsWithObjdump(pathB),
   ]);
-  const diff = diffFunctionSets(fnsA, fnsB);
+  const diff = diffFunctionSets(fnsA, fnsB, {
+    includeStructuralDelta: params.includeStructuralDelta,
+  });
   limitations.push('Diff effectué sur désassemblage objdump normalisé (sans pseudo-C Ghidra ni graphe BinDiff).');
   return {
     fileA: path.basename(pathA),

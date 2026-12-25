@@ -8,7 +8,7 @@
 ## Vue d’ensemble
 
 - **Outils MCP** : 19 (source : `mcp/tools.ts`)
-- **Commandes CLI** : 35 (source : `cli/jedi.ts`, bloc `printHelp`)
+- **Commandes CLI** : 36 (source : `cli/jedi.ts`, bloc `printHelp`)
 - **Routes HTTP** : 79 couples méthode + chemin, issus de 76 appels `app.*`
   (3 appels déclarent plusieurs chemins alias dans un tableau ; chaque chemin est listé séparément)
   (sources : `server.ts`, `server/atlasRoutes.ts`, `server/webApiSandbox.ts`)
@@ -18,7 +18,7 @@
 | Outil | Description |
 | --- | --- |
 | `jedi_analyze_ghidra` | Décompilation ciblée Ghidra Headless (cache SHA-256, renommage optionnel). Recommandé avec async=true sur les gros binaires. |
-| `jedi_audit_and_verify` | Pipeline d’audit complet (hors-ligne par défaut), vérification de correctif (verify_patch), mutation testing (mutation_test) et sondes Web locales (web_probe). Enregistre un evidenceId. |
+| `jedi_audit_and_verify` | Pipeline d’audit complet (hors-ligne par défaut), vérification de correctif (verify_patch), mutation testing (mutation_test), sondes Web locales (web_probe) et rejeu de preuve scellée (replay_evidence : E2 si identique, E1 sinon). Enregistre un evidenceId. |
 | `jedi_diff_binaries` | Compare deux versions d’un binaire (patch diffing v1 vs v2) via Ghidra ou fallback objdump normalisé. Supporte async=true. |
 | `jedi_diff_test` | Test différentiel entre deux implémentations binaires sur le même corpus/mutations (crashs asymétriques, ASan/UBSan, timeouts, divergences). Enregistre un evidenceId. |
 | `jedi_find_crash_offset` | Exécute un binaire ELF sous gdb dans un contexte isolé (fail-closed sans unshare) avec motif cyclique De Bruijn afin de capturer signal, registres et offset de contrôle RIP. |
@@ -33,16 +33,17 @@
 | `jedi_save_report` | Enregistre un rapport Verdict vérifié dans SQLite et génère les exports Markdown, SARIF 2.1.0 et JUnit XML. Chaque bug EXIGE un evidenceId issu d’une vraie exécution de cette session et un pocExcerpt exact présent dans sa sortie réelle. |
 | `jedi_symbolic_and_pwn` | Outils spécialisés groupés : sym_seed (aide Z3/angr légère), solve_constraints, inspect_heap, kernel_boot (QEMU-system, exige JEDI_PWN_NATIVE_EXEC=true), pwntools (fail-closed sans unshare en local, allowlist en remote), et remote_replay (allowlist JEDI_ALLOWED_REMOTE_HOSTS). |
 | `jedi_triage_binary` | Triage binaire ELF/PE (protections PIE/NX/canary/RELRO/seccomp, glibc/tcache/safe-linking, imports risqués, packers/anti-debug/crypto en lecture seule). Ne fait aucun bypass DRM ni crack. |
-| `jedi_triage_session` | Pilote la méthode de triage A/B/C (Confiance-d’abord par lots de 5, Bruit-d’abord, Impact-d’abord) : verrouillage séquentiel du RAG pendant la passe A étape 1, budget temps avec conseil de bascule, journalisation structurée, scan indépendant SAST/motifs, registre FP/FN et clôture formelle « cible saine ». |
+| `jedi_triage_session` | Pilote la méthode de triage A/B/C (Confiance-d’abord par lots de 5, Bruit-d’abord, Impact-d’abord) : verrouillage séquentiel du RAG pendant la passe A étape 1, budget temps avec conseil de bascule, planification par score (plan), journalisation structurée, scan indépendant SAST/motifs, registre FP/FN et certificat borné de non-détection (close_clean : rien trouvé dans ces zones, avec ce budget). |
 | `jedi_worker` | Délègue les analyses lourdes aux conteneurs Docker isolés (Ghidra, QEMU, Wine, APK, Playwright, AFL++, pwn) ou installe des outils espace utilisateur (pip/npm/cargo/go) dans le volume persistant de jedi-heavy-worker via kind="tool_install", suit ou annule les tâches. |
 | `jedi_xref_surface` | Cartographie la surface d’attaque par cross-references et atteignabilité source→sink (Ghidra ou fallback objdump/ELF). Supporte async=true. |
 
-## Commandes CLI (35)
+## Commandes CLI (36)
 
 | Commande | Aide extraite de `printHelp` |
 | --- | --- |
 | `afl-fuzz` | &lt;binaire&gt; [--duration 15] [M1] Fuzzing guidé par couverture AFL++ (--qemu, --file-arg, --triage, --detect) |
 | `audit` | &lt;fichier&gt; --fn &lt;fonction&gt; Pipeline multi-agents complet + loopback HTTP/TCP + SQLite WAL [--binary] [--arch carte.json] [--profile targeted\|pbt_fuzz\|deep_coverage] [--notes "..."] [--provider google] [--model gemini-4-neon] [--subagent-provider google] [--subagent-model gemini-4-hydrogen] [--offline] [--sarif out.sarif.json] [--junit out.xml] [--md out.md] [--repro repro.sh] |
+| `blackboard` | [--project id] [--node f.json\|json] [--edge f.json] [--query texte] [--neighbors id [--depth n]] [--export out.json] [--import in.json] [--summary] [--remove] Graphe d'état partagé entre agents (nœuds/arêtes typés + provenance) persisté dans SQLite |
 | `corpus` | Affiche les statistiques du corpus de fuzzing continu (CAS) |
 | `crash` | &lt;binaire&gt; [--cyclic] Triage crash gdb + offset cyclique De Bruijn (registres, faute, stack) [--mode stdin\|argv] [--input "..."] [--input-file f] [--len 512] [--timeout ms] |
 | `debug` | &lt;script.py&gt; [--binary b] Lance un script pwntools (local\|gdb\|remote) via le sandbox Python [--mode local\|gdb\|remote] [--host h] [--port p] |

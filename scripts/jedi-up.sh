@@ -8,6 +8,13 @@ RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}/jedi"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/jedi"
 mkdir -p "$RUNTIME_DIR" "$STATE_DIR"
 
+# Jeton API local par défaut : $JEDI_STORE_DIR/api-token (fallback .jedi-store), jamais affiché.
+if bash "$SCRIPT_DIR/ensure-api-token.sh"; then
+  echo "Rappel : le jeton API local est stocké dans le fichier api-token en permissions 0600."
+else
+  echo "Avertissement : jeton API local non généré (l’API démarrera sans jeton local si JEDI_API_TOKEN est vide)." >&2
+fi
+
 echo "== Conteneurs Docker Jedi =="
 if command -v docker >/dev/null 2>&1; then
   # Le profil pwn (worker natif isolé) n'est démarré que si le plan de

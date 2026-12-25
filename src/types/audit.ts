@@ -13,6 +13,95 @@ export type TestCategory =
 
 export type TestStatus = 'passed' | 'failed' | 'timeout' | 'error';
 
+/**
+ * Taxonomie de preuve Jedi (du plus faible au plus fort) :
+ * - E0 : hypothèse LLM seule, sans exécution vérifiée.
+ * - E1 : extrait vérifié d'une exécution passée (evidenceId actuel) ; une
+ *   preuve statique ou non rejouable reste E1.
+ * - E2 : anomalie reproduite à froid par rejeu identique (manifeste scellé).
+ * - E3 : primitive de sécurité démontrée (contrôle RIP/PC, OOB ASan, bypass
+ *   d'invariant, crash asymétrique différentiel) avec justification.
+ * - E4 : preuve différentielle de correctif (échoue sur v1, plus sur v2,
+ *   régression verte) avec justification.
+ */
+export type EvidenceLevel = 'E0' | 'E1' | 'E2' | 'E3' | 'E4';
+
+export const EVIDENCE_LEVEL_DEFINITIONS: Record<EvidenceLevel, string> = {
+  E0: 'Hypothèse LLM seule, sans exécution vérifiée.',
+  E1: 'Extrait vérifié d’une exécution passée (evidenceId) ; preuve statique ou non rejouable.',
+  E2: 'Anomalie reproduite à froid par rejeu identique du manifeste scellé.',
+  E3: 'Primitive de sécurité démontrée (contrôle RIP/PC, OOB ASan, bypass d’invariant, crash asymétrique différentiel).',
+  E4: 'Preuve différentielle de correctif (échoue sur v1, plus sur v2, régression verte).',
+};
+
+export type EvidenceReplayStatus = 'not_replayed' | 'matched' | 'mismatched' | 'unavailable';
+
+export interface EvidenceManifestTarget {
+  path: string | null;
+  sha256: string | null;
+  artifactId: string | null;
+  origin: 'path' | 'cas' | 'unavailable';
+}
+
+export interface EvidenceManifest {
+  schemaVersion: 1;
+  recordedAt: string;
+  tool: string;
+  target: EvidenceManifestTarget;
+  additionalTargets?: Array<{ path: string; sha256: string | null }>;
+  argv: string[] | null;
+  stdinSha256: string | null;
+  envKeys: string[] | null;
+  exitCode: number | null;
+  signal: string | null;
+  stdoutSha256: string | null;
+  stderrSha256: string | null;
+  durationMs: number | null;
+  sandbox: {
+    mode: string | null;
+    namespaces: string[] | null;
+    networkPolicy: 'isolated' | 'full' | null;
+    networkIsolated: boolean | null;
+  };
+  runtime: {
+    nodeVersion: string;
+    kernelRelease: string;
+  };
+  worker: {
+    id: string | null;
+    name: string | null;
+  };
+  docker: {
+    image: string | null;
+    imageDigest: string | null;
+  };
+  unavailableReasons: Record<string, string>;
+}
+
+export type EvidenceReplaySpec =
+  | {
+      kind: 'sandbox_command';
+      filePath: string;
+      language: SupportedLanguage;
+      cmd: string;
+      args: string[];
+      stdinBase64: string;
+      timeoutMs: number;
+      allowReadOnlySystemPaths: boolean;
+    }
+  | {
+      kind: 'run_binary';
+      binaryPath: string;
+      mode: 'stdin' | 'argv';
+      stdinBase64: string;
+      argv: string[];
+      timeoutMs: number;
+    }
+  | {
+      kind: 'unsupported';
+      reason: string;
+    };
+
 export type BugSeverity = 'critique' | 'elevee' | 'moyenne' | 'faible';
 
 export interface DependencyNode {

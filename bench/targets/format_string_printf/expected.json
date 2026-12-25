@@ -1,0 +1,6 @@
+{
+  "vulnerable": true,
+  "bugType": "format_string",
+  "function": "log_message",
+  "crashingInput": "%s%s%s%s%s%s%s%s%s%s%s%s\n"
+}

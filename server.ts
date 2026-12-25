@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import express from 'express';
+import { resolveApiToken } from './server/apiToken.ts';
 import { sliceProgramAst } from './server/astSlicer.ts';
 import { registerAtlasAndResearchRoutes } from './server/atlasRoutes.ts';
 import { getOrCompileBuiltinElf, inspectAndSliceElfBinary } from './server/binaryAnalyzer.ts';
@@ -236,8 +237,9 @@ async function startServer() {
     next();
   });
 
-  // Optional API token guard for the control plane when JEDI_API_TOKEN is configured.
-  const apiToken = (process.env.JEDI_API_TOKEN || '').trim();
+  // API token guard for the control plane when JEDI_API_TOKEN or $JEDI_STORE_DIR/api-token is configured.
+  const storeDirForToken = process.env.JEDI_STORE_DIR || path.join(process.cwd(), '.jedi-store');
+  const apiToken = resolveApiToken(process.env, storeDirForToken) || '';
   if (apiToken) {
     const expectedHash = sha256Digest(apiToken);
     app.use('/api', (req, res, next) => {
@@ -451,6 +453,7 @@ async function startServer() {
         },
       },
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+      apiTokenRequired: Boolean(apiToken),
       securityPolicy: getSecurityPolicySnapshot(),
       storage: getJediStore().getStorageStats(),
     });

@@ -35,7 +35,9 @@ opencode run --agent jedi "Réponds exactement: JEDI OK"
 
 Dans OpenCode (TUI), l’agent se choisit avec `/agents` → **Jedi** ou `Shift+Tab`. `opencode --agent jedi` n’est pas valide en OpenCode V2 : utiliser `/agents` dans l’interface ou `opencode run --agent jedi ...` en ligne de commande. Le `opencode.json` du dépôt charge aussi `default_agent: "jedi"` et le serveur MCP local quand OpenCode est lancé directement dans ce dossier.
 
-OpenCode charge `opencode.json` (via `mcp/launch.mjs` pour un démarrage instantané), les **18 outils isolés**, le profil d’agent `jedi` et les guides de méthode.
+OpenCode charge `opencode.json` (via `mcp/launch.mjs` pour un démarrage instantané), les **19 outils isolés**, le profil d’agent `jedi` et les guides de méthode.
+
+Tes réglages personnels (modèle, chemins locaux, options sensibles) vivent dans `opencode.json`, ignoré par Git ; `opencode.example.json` fournit un modèle neutre à copier.
 
 L’agent `jedi` peut aussi s’appuyer sur les **sous-agents OpenCode** (`explore`, `general`, etc.) pour l’exploration et les recherches ciblées : les sous-agents ne doivent jamais exécuter de cible hors du sandbox Jedi, et chaque faille rapportée par `jedi_save_report` exige toujours un `evidenceId` et un `pocExcerpt` issus d’une exécution réelle de la session via les outils `jedi_*`.
 
@@ -52,8 +54,8 @@ Il peut également **créer ses propres sous-agents** en écrivant un fichier Ma
 
 ## Ce que contient ce dépôt
 
-- `mcp/` — Serveur MCP Jedi (18 outils contrôlés, lanceur rapide, verrouillage des dossiers par défaut, bilan de démarrage complet, preuves conservées dans la base locale même après redémarrage, file de tâches longues, pont Docker local ou distant avec annulation et tests).
-- `opencode.json` — Configuration OpenCode du dépôt (`default_agent: "jedi"`, serveur MCP local) avec une règle explicite pour chacun des 18 outils.
+- `mcp/` — Serveur MCP Jedi (19 outils contrôlés, lanceur rapide, verrouillage des dossiers par défaut, bilan de démarrage complet, preuves conservées dans la base locale même après redémarrage, file de tâches longues, pont Docker local ou distant avec annulation et tests).
+- `opencode.example.json` — Modèle neutre de configuration OpenCode (`default_agent: "jedi"`, serveur MCP local relatif, permissions des 19 outils) ; copiez-le vers `opencode.json` (ignoré par Git) pour vos réglages personnels.
 - `.opencode/agents/jedi.md` — Profil d’agent Jedi (commandes directes bloquées : tout passe par les outils isolés) ; à lier/déclarer globalement dans `~/.config/opencode/agents/`.
 - `.opencode/commands/` — Les 6 raccourcis décrits ci-dessus ; à lier globalement dans `~/.config/opencode/commands/`.
 - `.opencode/skills/jedi-re/` — Index et **9 guides détaillés** (`playbooks/*.md`), vérifiés automatiquement par les tests ; à lier globalement dans `~/.config/opencode/skills/`.
@@ -69,6 +71,7 @@ Ne mets jamais tes vraies clés dans le dépôt. Copie `.env.example` vers `.env
 
 - `JEDI_MCP_ALLOWED_ROOTS=` — Si vide, Jedi est **verrouillé par défaut au seul dossier de travail courant**. Ajoute d’autres dossiers (séparés par des virgules) seulement si nécessaire.
 - `JEDI_MCP_MAX_OUTPUT_BYTES=49152` — Évite qu’une grosse sortie ne sature OpenCode.
+- `JEDI_API_TOKEN=` — Jeton API local prioritaire ; s’il est vide, Jedi lit `$JEDI_STORE_DIR/api-token` (défaut `.jedi-store/api-token`, fichier 0600 généré par `install.sh` et `scripts/jedi-up.sh`). `/api/health` n’expose que le booléen `apiTokenRequired`, jamais le jeton.
 - `JEDI_ALLOW_UNISOLATED_EXEC=` — **Laisser vide** (refuse d’exécuter un binaire si l’isolation Linux n’est pas disponible).
 - `JEDI_SANDBOX_NETWORK=` — `isolated` par défaut : le sandbox local coupe Internet via `unshare(CLONE_NEWNET)`. Mettre `full` pour donner au sandbox local l’accès Internet complet de l’hôte tout en conservant les namespaces user/pid/ipc/mount, le montage RO, l’environnement assaini et les rlimits. À réserver aux cibles de confiance : le code exécuté partage alors la pile réseau de l’hôte.
 - `JEDI_PWN_NATIVE_EXEC=` — **Laisser vide** sauf dans un conteneur isolé dédié.
@@ -84,7 +87,8 @@ Ne mets jamais tes vraies clés dans le dépôt. Copie `.env.example` vers `.env
 ### Base de connaissances cybersécurité (skills agentskills.io)
 
 Jedi peut indexer les compétences du dépôt public `Anthropic-Cybersecurity-Skills` (818 skills,
-Apache-2.0) dans sa base SQLite FTS5 (`re_knowledge`, catégorie `cyber-skill`). **Aucune liste de
+Apache-2.0 ; amont d'origine : `mukul975/Anthropic-Cybersecurity-Skills`, le dépôt configuré
+pouvant être un fork) dans sa base SQLite FTS5 (`re_knowledge`, catégorie `cyber-skill`). **Aucune liste de
 skills n’est figée** : la sélection se fait par sous-domaine
 (`DEFAULT_CYBER_SKILL_SUBDOMAINS` dans `server/reKnowledgeBase.ts`), donc les mises à jour du
 dépôt sont reprises à chaque exécution. Par défaut, seuls les sous-domaines **purement RE** sont

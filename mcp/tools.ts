@@ -10,7 +10,7 @@ import {
 } from '../server/aflFuzzRunner.ts';
 import { sliceProgramAst } from '../server/astSlicer.ts';
 import { diffBinaries } from '../server/binaryDiffer.ts';
-import { findCrashOffset } from '../server/crashTriage.ts';
+import { findCrashOffset, generateCyclicPattern } from '../server/crashTriage.ts';
 import { runDifferentialTest } from '../server/differentialTester.ts';
 import { runCoverageGuidedFuzzing } from '../server/fuzzEngine.ts';
 import { runGhidraAnalysis } from '../server/ghidraRunner.ts';
@@ -38,7 +38,18 @@ import {
 import { runIndependentSastScan } from '../server/sastScanner.ts';
 import { exportVerifiedTrajectoriesJsonl } from '../server/reTrajectoryEval.ts';
 import { replayExploitRemote } from '../server/remoteTarget.ts';
-import { supportsLinuxUnshare, verifyPatchInSandbox } from '../server/sandboxRunner.ts';
+import {
+  buildSanitizedEnv,
+  supportsLinuxUnshare,
+  verifyPatchInSandbox,
+} from '../server/sandboxRunner.ts';
+import {
+  assignEvidenceLevel,
+  buildEvidenceManifest,
+  compareManifests,
+  sha256File,
+  sha256Hex,
+} from '../server/replayVerifier.ts';
 import { getSandboxNetworkPolicy, isSandboxNetworkIsolationEnabled } from '../server/sandboxNetworkPolicy.ts';
 import { runConfinedSandboxCommands } from '../server/sandboxToolchain.ts';
 import {
@@ -48,7 +59,7 @@ import {
   getSecurityPolicySnapshot,
   isPwnNativeExecutionEnabled,
 } from '../server/securityPolicy.ts';
-import { getJediStore } from '../server/storage.ts';
+import { getJediStore, type TriageBudgetSpent, type TriageCoverage } from '../server/storage.ts';
 import { runLightweightSymbolicSeedHelper, type SymbolicTemplateKind } from '../server/symbolicSeedHelper.ts';
 import { TOOL_INSTALL_MANAGERS, validateToolInstallRequest } from '../server/toolInstall.ts';
 import { probeWebRoutesInSandbox } from '../server/webApiSandbox.ts';
@@ -65,6 +76,8 @@ import type {
   AuditRunResult,
   BugReportItem,
   BugSeverity,
+  EvidenceManifest,
+  EvidenceReplaySpec,
   SupportedLanguage,
   WorkerCapabilityId,
   WorkerJobKind,
@@ -96,6 +109,7 @@ import {
   assertSandboxIsolationReady,
   getAllowedRootsInfo,
   getMaxOutputBytes,
+  isPlainObject,
   isUnisolatedExecAllowed,
   readOptionalBoolean,
   readOptionalEnum,
@@ -103,6 +117,7 @@ import {
   readOptionalString,
   readOptionalStringArray,
   readRequiredString,
+  resolveJediApiToken,
 } from './security.ts';
 
 const VALID_SOURCE_LANGUAGES = ['typescript', 'javascript', 'python', 'c'] as const;
@@ -140,6 +155,215 @@ function normalizeSourceLang(raw: string | undefined, filePath: string, code: st
   if (ext === '.py') return 'python';
   if (ext === '.c' || ext === '.h' || ext === '.cc' || ext === '.cpp') return 'c';
   return detectLanguageFromCode(code);
+}
+
+const SANDBOX_ENV_PLACEHOLDER_DIR = '/tmp/jedi-sandbox-env-placeholder';
+
+const DEFAULT_COVERAGE: TriageCoverage = { functionsCovered: 0, method: 'non mesurée' };
+const DEFAULT_UNKNOWNS = ['non déclarés'];
+const PLAN_FACTOR_KEYS = [
+  'trustExposure',
+  'sinkReachability',
+  'missingMitigations',
+  'expectedCoverageGain',
+] as const;
+type PlanFactorKey = (typeof PLAN_FACTOR_KEYS)[number];
+const DEFAULT_PLAN_WEIGHTS: Record<PlanFactorKey, number> = {
+  trustExposure: 0.35,
+  sinkReachability: 0.3,
+  missingMitigations: 0.25,
+  expectedCoverageGain: 0.1,
+};
+const UNKNOWN_PLAN_FACTOR = 0.5;
+const MAX_PLAN_POINTS = 100;
+
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function parseBoundedNumber(
+  raw: unknown,
+  label: string,
+  min: number,
+  max: number,
+): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    throw new McpInputError(`${label} doit être un nombre fini.`);
+  }
+  if (raw < min || raw > max) {
+    throw new McpInputError(`${label} doit être compris entre ${min} et ${max}.`);
+  }
+  return raw;
+}
+
+function parseCoverageArg(raw: unknown): TriageCoverage {
+  if (raw === undefined || raw === null) return { ...DEFAULT_COVERAGE };
+  if (!isPlainObject(raw)) {
+    throw new McpInputError('Le paramètre "coverage" doit être un objet.');
+  }
+  assertNoUnknownKeys(
+    raw,
+    new Set(['functionsCovered', 'blocksCovered', 'branchesPct', 'method']),
+    'jedi_triage_session(coverage)',
+  );
+  const functionsCovered =
+    raw.functionsCovered === undefined || raw.functionsCovered === null
+      ? 0
+      : parseBoundedNumber(raw.functionsCovered, 'coverage.functionsCovered', 0, 1_000_000_000);
+  const coverage: TriageCoverage = { functionsCovered, method: DEFAULT_COVERAGE.method };
+  if (raw.blocksCovered !== undefined && raw.blocksCovered !== null) {
+    coverage.blocksCovered = parseBoundedNumber(
+      raw.blocksCovered,
+      'coverage.blocksCovered',
+      0,
+      1_000_000_000,
+    );
+  }
+  if (raw.branchesPct !== undefined && raw.branchesPct !== null) {
+    coverage.branchesPct = parseBoundedNumber(raw.branchesPct, 'coverage.branchesPct', 0, 100);
+  }
+  if (raw.method !== undefined && raw.method !== null) {
+    if (typeof raw.method !== 'string') {
+      throw new McpInputError('coverage.method doit être une chaîne.');
+    }
+    if (raw.method.length > 160) {
+      throw new McpInputError('coverage.method dépasse 160 caractères.');
+    }
+    const method = raw.method.trim();
+    if (method) coverage.method = method;
+  }
+  return coverage;
+}
+
+function parseBudgetSpentArg(raw: unknown, defaultMinutes: number): TriageBudgetSpent {
+  const fallbackMinutes = roundTo(Math.max(0, defaultMinutes), 2);
+  if (raw === undefined || raw === null) return { minutes: fallbackMinutes };
+  if (!isPlainObject(raw)) {
+    throw new McpInputError('Le paramètre "budgetSpent" doit être un objet.');
+  }
+  assertNoUnknownKeys(
+    raw,
+    new Set(['minutes', 'executions', 'symbolicQueries']),
+    'jedi_triage_session(budgetSpent)',
+  );
+  const minutes =
+    raw.minutes === undefined || raw.minutes === null
+      ? fallbackMinutes
+      : roundTo(parseBoundedNumber(raw.minutes, 'budgetSpent.minutes', 0, 1_000_000), 2);
+  const budgetSpent: TriageBudgetSpent = { minutes };
+  if (raw.executions !== undefined && raw.executions !== null) {
+    budgetSpent.executions = parseBoundedNumber(
+      raw.executions,
+      'budgetSpent.executions',
+      0,
+      1_000_000_000,
+    );
+  }
+  if (raw.symbolicQueries !== undefined && raw.symbolicQueries !== null) {
+    budgetSpent.symbolicQueries = parseBoundedNumber(
+      raw.symbolicQueries,
+      'budgetSpent.symbolicQueries',
+      0,
+      1_000_000_000,
+    );
+  }
+  return budgetSpent;
+}
+
+function parsePlanWeights(args: Record<string, unknown>): Record<PlanFactorKey, number> {
+  const weights: Record<PlanFactorKey, number> = { ...DEFAULT_PLAN_WEIGHTS };
+  const raw = args.weights !== undefined && args.weights !== null ? args.weights : args.planWeights;
+  if (raw === undefined || raw === null) return weights;
+  if (!isPlainObject(raw)) {
+    throw new McpInputError('Le paramètre "weights" doit être un objet.');
+  }
+  assertNoUnknownKeys(raw, new Set(PLAN_FACTOR_KEYS), 'jedi_triage_session(weights)');
+  for (const key of PLAN_FACTOR_KEYS) {
+    const value = raw[key];
+    if (value === undefined || value === null) continue;
+    weights[key] = parseBoundedNumber(value, `weights.${key}`, 0, 1);
+  }
+  return weights;
+}
+
+interface ParsedPlanFactor {
+  name: string;
+  factors: Record<PlanFactorKey, number>;
+  defaultedFactors: PlanFactorKey[];
+}
+
+function parsePlanFactorsArg(raw: unknown): ParsedPlanFactor[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new McpInputError('Le paramètre "planFactors" doit être un tableau.');
+  }
+  if (raw.length > MAX_PLAN_POINTS) {
+    throw new McpInputError(`Le paramètre "planFactors" dépasse ${MAX_PLAN_POINTS} éléments.`);
+  }
+  return raw.map((item, idx) => {
+    if (!isPlainObject(item)) {
+      throw new McpInputError(`planFactors[${idx}] doit être un objet.`);
+    }
+    assertNoUnknownKeys(
+      item,
+      new Set(['name', ...PLAN_FACTOR_KEYS]),
+      `planFactors[${idx}]`,
+    );
+    if (typeof item.name !== 'string' || !item.name.trim()) {
+      throw new McpInputError(`planFactors[${idx}].name est requis (chaîne non vide).`);
+    }
+    const name = item.name.trim();
+    if (name.length > 200) {
+      throw new McpInputError(`planFactors[${idx}].name dépasse 200 caractères.`);
+    }
+    const factors = {} as Record<PlanFactorKey, number>;
+    const defaultedFactors: PlanFactorKey[] = [];
+    for (const key of PLAN_FACTOR_KEYS) {
+      const value = item[key];
+      if (value === undefined || value === null) {
+        factors[key] = UNKNOWN_PLAN_FACTOR;
+        defaultedFactors.push(key);
+      } else {
+        factors[key] = parseBoundedNumber(value, `planFactors[${idx}].${key}`, 0, 1);
+      }
+    }
+    return { name, factors, defaultedFactors };
+  });
+}
+
+const STRATEGY_LABELS: Record<'A' | 'B' | 'C', string> = {
+  A: 'A — Confiance-d’abord',
+  B: 'B — Bruit-d’abord',
+  C: 'C — Impact-d’abord',
+};
+
+/** Clés (jamais les valeurs) de l'environnement assaini du sandbox. */
+function sandboxEnvKeys(extraKeys: string[] = []): string[] {
+  const base = Object.keys(buildSanitizedEnv(SANDBOX_ENV_PLACEHOLDER_DIR));
+  return Array.from(new Set([...base, ...extraKeys])).sort();
+}
+
+function resolveStdinBuffer(params: {
+  stdin?: string;
+  stdinHex?: string;
+  stdinBase64?: string;
+}): Buffer {
+  if (typeof params.stdin === 'string') return Buffer.from(params.stdin, 'utf8');
+  if (typeof params.stdinHex === 'string') {
+    return Buffer.from(params.stdinHex.replace(/^0x|\\x|[\s]/g, ''), 'hex');
+  }
+  if (typeof params.stdinBase64 === 'string') {
+    return Buffer.from(params.stdinBase64, 'base64');
+  }
+  return Buffer.alloc(0);
+}
+
+function unshareNamespaces(unshareAvailable: boolean, isolateNetwork: boolean): string[] {
+  if (!unshareAvailable) return [];
+  const namespaces = ['user', 'pid', 'ipc', 'mount'];
+  if (isolateNetwork) namespaces.push('net');
+  return namespaces;
 }
 
 function summarizeRunForContext(run: AuditRunResult) {
@@ -489,6 +713,9 @@ export function createJediMcpTools(ctx: {
         const stdinBase64 = readOptionalString(args, 'stdinBase64', 131_072);
         const argv = readOptionalStringArray(args, 'argv', 32, 4096);
         const timeoutMs = readOptionalInt(args, 'timeoutMs', 100, 60_000) ?? 5000;
+        const resolvedMode = mode ?? (argv && argv.length > 0 ? 'argv' : 'stdin');
+        const stdinBytes = resolveStdinBuffer({ stdin, stdinHex, stdinBase64 });
+        const targetHash = await sha256File(binaryPath);
 
         const res = await runBinaryLocal({
           binaryPath,
@@ -500,6 +727,38 @@ export function createJediMcpTools(ctx: {
           timeoutMs,
           isolateNetwork: iso.unshareAvailable,
         });
+        const manifest = buildEvidenceManifest({
+          tool: 'jedi_run_binary',
+          targetPath: binaryPath,
+          targetSha256: targetHash.sha256,
+          targetArtifactId: null,
+          targetOrigin: targetHash.sha256 ? 'path' : 'unavailable',
+          targetUnavailableReason: targetHash.reason,
+          argv: [binaryPath, ...res.argv],
+          stdinSha256: sha256Hex(stdinBytes),
+          envKeys: sandboxEnvKeys(),
+          exitCode: res.exitCode,
+          signal: res.signal,
+          stdout: res.stdout,
+          stderr: res.stderr,
+          durationMs: res.durationMs,
+          sandboxMode: iso.unshareAvailable ? 'unshare_prlimit' : 'prlimit_local',
+          sandboxNamespaces: unshareNamespaces(iso.unshareAvailable, res.networkIsolated),
+          networkPolicy: getSandboxNetworkPolicy(),
+          networkIsolated: res.networkIsolated,
+          workerId: null,
+          workerName: null,
+          dockerImage: null,
+          dockerImageDigest: null,
+        });
+        const replaySpec: EvidenceReplaySpec = {
+          kind: 'run_binary',
+          binaryPath,
+          mode: resolvedMode,
+          stdinBase64: stdinBytes.toString('base64'),
+          argv: argv ?? [],
+          timeoutMs,
+        };
         const evidence = ledger.record({
           tool: 'jedi_run_binary',
           command: `${path.basename(binaryPath)} ${res.argv.join(' ')}`.trim(),
@@ -510,11 +769,15 @@ export function createJediMcpTools(ctx: {
           signal: res.signal,
           timedOut: res.timedOut,
           networkIsolated: res.networkIsolated,
+          level: 'E1',
+          manifest,
+          replaySpec,
         });
         return {
           ok: true,
           evidenceId: evidence.id,
           outputSha256: evidence.outputSha256,
+          level: evidence.level,
           ...res,
           ...(iso.degradedNotice ? { warning: iso.degradedNotice } : {}),
         };
@@ -566,6 +829,9 @@ export function createJediMcpTools(ctx: {
           sourceCode = await fs.readFile(filePath, 'utf8');
           language = normalizeSourceLang(rawLang, filePath, sourceCode);
         }
+        const stdinBytes = Buffer.from(stdin ?? '', 'utf8');
+        const targetHash = await sha256File(filePath);
+        const unshareAvailable = await supportsLinuxUnshare();
 
         const traces = await runConfinedSandboxCommands({
           language,
@@ -581,6 +847,41 @@ export function createJediMcpTools(ctx: {
         if (!trace) {
           throw new Error('Aucune trace retournée par le sandbox.');
         }
+        const manifest = buildEvidenceManifest({
+          tool: 'jedi_sandbox_command',
+          targetPath: filePath,
+          targetSha256: targetHash.sha256,
+          targetArtifactId: null,
+          targetOrigin: targetHash.sha256 ? 'path' : 'unavailable',
+          targetUnavailableReason: targetHash.reason,
+          argv: [trace.cmd, ...trace.args],
+          stdinSha256: sha256Hex(stdinBytes),
+          envKeys: sandboxEnvKeys(unshareAvailable ? [] : ['LD_PRELOAD']),
+          exitCode: trace.exitCode,
+          signal: null,
+          stdout: trace.stdout,
+          stderr: trace.stderr,
+          durationMs: trace.durationMs,
+          sandboxMode: unshareAvailable ? 'unshare' : 'ld_preload_shim',
+          sandboxNamespaces: unshareNamespaces(unshareAvailable, trace.networkIsolated),
+          networkPolicy: getSandboxNetworkPolicy(),
+          networkIsolated: trace.networkIsolated,
+          workerId: null,
+          workerName: null,
+          dockerImage: null,
+          dockerImageDigest: null,
+          unavailableReasons: { signal: 'signal non exposé par la trace sandbox' },
+        });
+        const replaySpec: EvidenceReplaySpec = {
+          kind: 'sandbox_command',
+          filePath,
+          language,
+          cmd,
+          args: cmdArgs,
+          stdinBase64: stdinBytes.toString('base64'),
+          timeoutMs,
+          allowReadOnlySystemPaths: allowRo,
+        };
         const evidence = ledger.record({
           tool: 'jedi_sandbox_command',
           command: `${trace.cmd} ${trace.args.join(' ')}`.trim(),
@@ -589,11 +890,15 @@ export function createJediMcpTools(ctx: {
           extraText: `exitCode=${String(trace.exitCode)}`,
           exitCode: trace.exitCode,
           networkIsolated: trace.networkIsolated,
+          level: 'E1',
+          manifest,
+          replaySpec,
         });
         return {
           ok: trace.exitCode === 0,
           evidenceId: evidence.id,
           outputSha256: evidence.outputSha256,
+          level: evidence.level,
           trace,
         };
       },
@@ -631,14 +936,54 @@ export function createJediMcpTools(ctx: {
         const input = readOptionalString(args, 'input', 65_536);
         const cyclicLength = readOptionalInt(args, 'cyclicLength', 16, 65_536);
         const timeoutMs = readOptionalInt(args, 'timeoutMs', 500, 30_000) ?? 10_000;
+        const resolvedCyclicLength = cyclicLength ?? 4096;
+        const inputBytes =
+          input === undefined
+            ? Buffer.from(generateCyclicPattern(resolvedCyclicLength), 'latin1')
+            : Buffer.from(input, 'utf8');
+        const targetHash = await sha256File(binaryPath);
+        const startedAt = Date.now();
 
         const result = await findCrashOffset({
           binaryPath,
           mode,
           input,
-          cyclicLength,
+          cyclicLength: resolvedCyclicLength,
           timeoutMs,
         });
+        const durationMs = Date.now() - startedAt;
+        const manifest = buildEvidenceManifest({
+          tool: 'jedi_find_crash_offset',
+          targetPath: binaryPath,
+          targetSha256: targetHash.sha256,
+          targetArtifactId: null,
+          targetOrigin: targetHash.sha256 ? 'path' : 'unavailable',
+          targetUnavailableReason: targetHash.reason,
+          argv: null,
+          stdinSha256: sha256Hex(mode === 'argv' ? Buffer.alloc(0) : inputBytes),
+          envKeys: sandboxEnvKeys(),
+          exitCode: result.exitCode,
+          signal: result.signal,
+          stdout: JSON.stringify(result),
+          stderr: '',
+          durationMs,
+          sandboxMode: result.gdbUsed ? 'gdb_prlimit_local' : 'native_prlimit_local',
+          sandboxNamespaces: [],
+          networkPolicy: getSandboxNetworkPolicy(),
+          networkIsolated: false,
+          workerId: null,
+          workerName: null,
+          dockerImage: null,
+          dockerImageDigest: null,
+          unavailableReasons: {
+            argv: 'argv gdb interne non exposé par le runner crashTriage',
+          },
+        });
+        const replaySpec: EvidenceReplaySpec = {
+          kind: 'unsupported',
+          reason:
+            'Le rejeu automatique de jedi_find_crash_offset (gdb) n’est pas pris en charge ; la preuve reste E1.',
+        };
         const evidence = ledger.record({
           tool: 'jedi_find_crash_offset',
           command: `gdb-crash ${path.basename(binaryPath)} mode=${mode}`,
@@ -648,11 +993,15 @@ export function createJediMcpTools(ctx: {
           signal: result.signal,
           timedOut: result.timedOut,
           networkIsolated: iso.isolated && isSandboxNetworkIsolationEnabled(),
+          level: 'E1',
+          manifest,
+          replaySpec,
         });
         return {
           ok: result.verdict !== 'gdb_unavailable',
           evidenceId: evidence.id,
           outputSha256: evidence.outputSha256,
+          level: evidence.level,
           result,
           ...(iso.degradedNotice ? { warning: iso.degradedNotice } : {}),
         };
@@ -904,6 +1253,7 @@ export function createJediMcpTools(ctx: {
             const sourceCode = await fs.readFile(filePath, 'utf8');
             const rawLang = readOptionalEnum(args, 'language', ['c', 'cpp', 'typescript', 'javascript', 'python'] as const);
             const language = normalizeSourceLang(rawLang === 'cpp' ? 'c' : rawLang, filePath, sourceCode);
+            const targetHash = await sha256File(filePath);
             const report = await runCoverageGuidedFuzzing({
               projectName: path.basename(filePath),
               language,
@@ -913,20 +1263,58 @@ export function createJediMcpTools(ctx: {
               maxExecutions: readOptionalInt(args, 'maxExecutions', 10, 5000) ?? 300,
               seed: readOptionalInt(args, 'seed', 0, 2_147_483_647) ?? 42,
             });
+            const stdout = JSON.stringify({
+              totalExecutions: report.totalExecutions,
+              counterExamples: report.counterExamples,
+            });
+            const exitCode = report.counterExamples.length > 0 ? 2 : 0;
+            const manifest = buildEvidenceManifest({
+              tool: 'jedi_fuzz:source_greybox',
+              targetPath: filePath,
+              targetSha256: targetHash.sha256,
+              targetArtifactId: null,
+              targetOrigin: targetHash.sha256 ? 'path' : 'unavailable',
+              targetUnavailableReason: targetHash.reason,
+              argv: null,
+              stdinSha256: sha256Hex(Buffer.alloc(0)),
+              envKeys: sandboxEnvKeys(),
+              exitCode,
+              signal: null,
+              stdout,
+              stderr: '',
+              durationMs: report.durationMs,
+              sandboxMode: 'in_process',
+              sandboxNamespaces: [],
+              networkPolicy: getSandboxNetworkPolicy(),
+              networkIsolated: false,
+              workerId: null,
+              workerName: null,
+              dockerImage: null,
+              dockerImageDigest: null,
+              unavailableReasons: {
+                argv: 'fuzzing source in-process sans argv externe',
+              },
+            });
+            const replaySpec: EvidenceReplaySpec = {
+              kind: 'unsupported',
+              reason:
+                'Campagne de fuzzing non déterministe (budget/seed) : rejeu automatique non pris en charge, preuve E1.',
+            };
             const evidence = ledger.record({
               tool: 'jedi_fuzz:source_greybox',
               command: `fuzz ${path.basename(filePath)}::${targetFunction}`,
-              stdout: JSON.stringify({
-                totalExecutions: report.totalExecutions,
-                counterExamples: report.counterExamples,
-              }),
-              exitCode: report.counterExamples.length > 0 ? 2 : 0,
+              stdout,
+              exitCode,
               networkIsolated: isSandboxNetworkIsolationEnabled(),
+              level: 'E1',
+              manifest,
+              replaySpec,
             });
             return {
               ok: true,
               evidenceId: evidence.id,
               outputSha256: evidence.outputSha256,
+              level: evidence.level,
               report,
             };
           }
@@ -935,28 +1323,68 @@ export function createJediMcpTools(ctx: {
             const content = await fs.readFile(filePath, 'utf8');
             const durationSec = readOptionalInt(args, 'durationSec', 1, 300) ?? 10;
             const rawLang = readOptionalEnum(args, 'language', ['c', 'cpp'] as const);
+            const targetHash = await sha256File(filePath);
             const report = await runLibFuzzerCampaign({
               sourceFiles: [{ fileName: path.basename(filePath), content }],
               durationSec,
               language: rawLang ?? (/\.(cc|cpp|cxx)$/i.test(filePath) ? 'cpp' : 'c'),
             });
+            const stdout = JSON.stringify(report);
+            const exitCode = report.available ? 0 : 127;
+            const manifest = buildEvidenceManifest({
+              tool: 'jedi_fuzz:libfuzzer',
+              targetPath: filePath,
+              targetSha256: targetHash.sha256,
+              targetArtifactId: null,
+              targetOrigin: targetHash.sha256 ? 'path' : 'unavailable',
+              targetUnavailableReason: targetHash.reason,
+              argv: null,
+              stdinSha256: sha256Hex(Buffer.alloc(0)),
+              envKeys: sandboxEnvKeys(),
+              exitCode,
+              signal: null,
+              stdout,
+              stderr: '',
+              durationMs: report.durationMs,
+              sandboxMode: 'sanitized_process',
+              sandboxNamespaces: [],
+              networkPolicy: getSandboxNetworkPolicy(),
+              networkIsolated: false,
+              workerId: null,
+              workerName: null,
+              dockerImage: null,
+              dockerImageDigest: null,
+              unavailableReasons: {
+                argv: 'commande du runner libFuzzer exposée seulement en chaîne, pas en argv',
+              },
+            });
+            const replaySpec: EvidenceReplaySpec = {
+              kind: 'unsupported',
+              reason:
+                'Campagne libFuzzer non déterministe : rejeu automatique non pris en charge, preuve E1.',
+            };
             const evidence = ledger.record({
               tool: 'jedi_fuzz:libfuzzer',
               command: `libfuzzer ${path.basename(filePath)} ${durationSec}s`,
-              stdout: JSON.stringify(report),
-              exitCode: report.available ? 0 : 127,
+              stdout,
+              exitCode,
               networkIsolated: false,
+              level: 'E1',
+              manifest,
+              replaySpec,
             });
             return {
               ok: report.available,
               evidenceId: evidence.id,
               outputSha256: evidence.outputSha256,
+              level: evidence.level,
               report,
             };
           }
 
           const iso = await assertSandboxIsolationReady('jedi_fuzz:afl');
           const durationSec = readOptionalInt(args, 'durationSec', 1, 300) ?? 15;
+          const targetHash = await sha256File(filePath);
           const report = await runAflFuzzCampaign({
             binaryPath: filePath,
             durationSec,
@@ -964,17 +1392,55 @@ export function createJediMcpTools(ctx: {
             fileInputArg: readOptionalBoolean(args, 'fileInputArg') ?? false,
             triageCrashes: readOptionalBoolean(args, 'triageCrashes') ?? true,
           });
+          const stdout = JSON.stringify(report);
+          const exitCode = report.available ? 0 : 127;
+          const manifest = buildEvidenceManifest({
+            tool: 'jedi_fuzz:afl',
+            targetPath: filePath,
+            targetSha256: targetHash.sha256,
+            targetArtifactId: null,
+            targetOrigin: targetHash.sha256 ? 'path' : 'unavailable',
+            targetUnavailableReason: targetHash.reason,
+            argv: null,
+            stdinSha256: sha256Hex(Buffer.alloc(0)),
+            envKeys: sandboxEnvKeys(['AFL_SKIP_CPUFREQ', 'AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES', 'AFL_NO_UI', 'AFL_NO_AFFINITY', 'AFL_DISABLE_TRIM']),
+            exitCode,
+            signal: null,
+            stdout,
+            stderr: '',
+            durationMs: report.durationMs,
+            sandboxMode: 'sanitized_process_afl',
+            sandboxNamespaces: [],
+            networkPolicy: getSandboxNetworkPolicy(),
+            networkIsolated: false,
+            workerId: null,
+            workerName: null,
+            dockerImage: null,
+            dockerImageDigest: null,
+            unavailableReasons: {
+              argv: 'commande afl-fuzz exposée seulement en chaîne, pas en argv',
+            },
+          });
+          const replaySpec: EvidenceReplaySpec = {
+            kind: 'unsupported',
+            reason:
+              'Campagne AFL++ non déterministe (minutage/corpus) : rejeu automatique non pris en charge, preuve E1.',
+          };
           const evidence = ledger.record({
             tool: 'jedi_fuzz:afl',
             command: `afl-fuzz ${path.basename(filePath)} ${durationSec}s`,
-            stdout: JSON.stringify(report),
-            exitCode: report.available ? 0 : 127,
+            stdout,
+            exitCode,
             networkIsolated: iso.isolated && isSandboxNetworkIsolationEnabled(),
+            level: 'E1',
+            manifest,
+            replaySpec,
           });
           return {
             ok: report.available,
             evidenceId: evidence.id,
             outputSha256: evidence.outputSha256,
+            level: evidence.level,
             report,
             ...(iso.degradedNotice ? { warning: iso.degradedNotice } : {}),
           };
@@ -1033,6 +1499,8 @@ export function createJediMcpTools(ctx: {
         const runAsync = readOptionalBoolean(args, 'async') ?? false;
 
         const exec = async () => {
+          const targetHashA = await sha256File(binaryPathA);
+          const targetHashB = await sha256File(binaryPathB);
           const report = await runDifferentialTest({
             binaryPathA,
             binaryPathB,
@@ -1040,17 +1508,57 @@ export function createJediMcpTools(ctx: {
             maxExecutions,
             compareStdout,
           });
+          const stdout = JSON.stringify({ uniqueFindings: report.uniqueFindings });
+          const exitCode = report.uniqueFindings.length > 0 ? 2 : 0;
+          const manifest = buildEvidenceManifest({
+            tool: 'jedi_diff_test',
+            targetPath: binaryPathA,
+            targetSha256: targetHashA.sha256,
+            targetArtifactId: null,
+            targetOrigin: targetHashA.sha256 ? 'path' : 'unavailable',
+            targetUnavailableReason: targetHashA.reason,
+            additionalTargets: [{ path: binaryPathB, sha256: targetHashB.sha256 }],
+            argv: null,
+            stdinSha256: null,
+            envKeys: sandboxEnvKeys(),
+            exitCode,
+            signal: null,
+            stdout,
+            stderr: '',
+            durationMs: report.durationMs,
+            sandboxMode: iso.unshareAvailable ? 'unshare_prlimit' : 'prlimit_local',
+            sandboxNamespaces: unshareNamespaces(iso.unshareAvailable, report.networkIsolated),
+            networkPolicy: getSandboxNetworkPolicy(),
+            networkIsolated: report.networkIsolated,
+            workerId: null,
+            workerName: null,
+            dockerImage: null,
+            dockerImageDigest: null,
+            unavailableReasons: {
+              argv: 'test différentiel multi-exécutions sans argv unique',
+              'stdin.sha256': 'corpus différentiel variable (aucun stdin unique)',
+            },
+          });
+          const replaySpec: EvidenceReplaySpec = {
+            kind: 'unsupported',
+            reason:
+              'Différentiel multi-exécutions non déterministe : rejeu automatique non pris en charge, preuve E1.',
+          };
           const evidence = ledger.record({
             tool: 'jedi_diff_test',
             command: `diff-test ${path.basename(binaryPathA)} ${path.basename(binaryPathB)}`,
-            stdout: JSON.stringify({ uniqueFindings: report.uniqueFindings }),
-            exitCode: report.uniqueFindings.length > 0 ? 2 : 0,
+            stdout,
+            exitCode,
             networkIsolated: report.networkIsolated,
+            level: 'E1',
+            manifest,
+            replaySpec,
           });
           return {
             ok: true,
             evidenceId: evidence.id,
             outputSha256: evidence.outputSha256,
+            level: evidence.level,
             report,
             ...(iso.degradedNotice ? { warning: iso.degradedNotice } : {}),
           };
@@ -1306,11 +1814,15 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_audit_and_verify',
       description:
-        'Pipeline d’audit complet (hors-ligne par défaut), vérification de correctif (verify_patch), mutation testing (mutation_test) et sondes Web locales (web_probe). Enregistre un evidenceId.',
+        'Pipeline d’audit complet (hors-ligne par défaut), vérification de correctif (verify_patch), mutation testing (mutation_test), sondes Web locales (web_probe) et rejeu de preuve scellée (replay_evidence : E2 si identique, E1 sinon). Enregistre un evidenceId.',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['audit', 'verify_patch', 'mutation_test', 'web_probe'] },
+          action: {
+            type: 'string',
+            enum: ['audit', 'verify_patch', 'mutation_test', 'web_probe', 'replay_evidence'],
+          },
+          evidenceId: { type: 'string', description: 'Pour replay_evidence : preuve à rejouer.' },
           filePath: { type: 'string' },
           patchedFilePath: { type: 'string', description: 'Pour verify_patch.' },
           testFilePath: { type: 'string', description: 'Pour verify_patch ou mutation_test.' },
@@ -1322,7 +1834,7 @@ export function createJediMcpTools(ctx: {
           timeoutMs: { type: 'integer', minimum: 1000, maximum: 60000 },
           async: { type: 'boolean' },
         },
-        required: ['action', 'filePath'],
+        required: ['action'],
         additionalProperties: false,
       },
       handler: async (args) => {
@@ -1330,6 +1842,7 @@ export function createJediMcpTools(ctx: {
           args,
           new Set([
             'action',
+            'evidenceId',
             'filePath',
             'patchedFilePath',
             'testFilePath',
@@ -1347,7 +1860,202 @@ export function createJediMcpTools(ctx: {
           | 'audit'
           | 'verify_patch'
           | 'mutation_test'
-          | 'web_probe';
+          | 'web_probe'
+          | 'replay_evidence';
+
+        if (action === 'replay_evidence') {
+          const evidenceId = readRequiredString(args, 'evidenceId', 64);
+          const existing = ledger.get(evidenceId);
+          if (!existing) {
+            throw new McpInputError(`Preuve introuvable : ${evidenceId}`);
+          }
+          const recordedManifest = existing.manifest;
+          const markReplayUnavailable = (
+            code: string,
+            message: string,
+          ): Record<string, unknown> => {
+            const timestamp = new Date().toISOString();
+            const updated = ledger.updateEvidenceReplay(evidenceId, {
+              level: existing.level,
+              replayStatus: 'unavailable',
+              replayJustification: `${code}: ${message}`,
+              replayedAt: timestamp,
+            });
+            return {
+              ok: false,
+              evidenceId,
+              matched: false,
+              match: false,
+              level: updated?.level ?? existing.level,
+              previousLevel: existing.level,
+              replayStatus: 'unavailable' as const,
+              divergences: [],
+              limitation: { code, message },
+              replayedAt: timestamp,
+            };
+          };
+
+          if (!recordedManifest) {
+            return markReplayUnavailable(
+              'manifest_missing',
+              `Aucun manifeste scellé n’est associé à la preuve ${evidenceId} (preuve antérieure ou non exécutée) ; niveau conservé.`,
+            );
+          }
+          const spec = existing.replaySpec;
+          if (!spec || spec.kind === 'unsupported') {
+            return markReplayUnavailable(
+              'replay_unsupported',
+              spec?.reason ?? 'Aucune recette de rejeu enregistrée pour cette preuve ; niveau conservé.',
+            );
+          }
+
+          const targetPath = spec.kind === 'sandbox_command' ? spec.filePath : spec.binaryPath;
+          try {
+            const stat = await fs.stat(targetPath);
+            if (!stat.isFile()) {
+              return markReplayUnavailable(
+                'artifact_missing',
+                `L’artefact cible n’est plus un fichier lisible (${targetPath}) : rejeu impossible, niveau conservé.`,
+              );
+            }
+          } catch {
+            return markReplayUnavailable(
+              'artifact_missing',
+              `L’artefact cible n’existe plus (${targetPath}) : rejeu impossible, niveau conservé.`,
+            );
+          }
+
+          let replayedManifest: EvidenceManifest;
+          if (spec.kind === 'sandbox_command') {
+            const unshareAvailable = await supportsLinuxUnshare();
+            const targetHash = await sha256File(spec.filePath);
+            let sourceCode: string | undefined;
+            if (spec.language !== 'binary') {
+              try {
+                sourceCode = await fs.readFile(spec.filePath, 'utf8');
+              } catch (err: unknown) {
+                const detail = err instanceof Error ? err.message : 'lecture impossible';
+                return markReplayUnavailable(
+                  'artifact_unreadable',
+                  `L’artefact cible n’est plus lisible (${detail.slice(0, 160)}).`,
+                );
+              }
+            }
+            const stdinBytes = Buffer.from(spec.stdinBase64, 'base64');
+            const replayTraces = await runConfinedSandboxCommands({
+              language: spec.language,
+              sourceCode,
+              binaryPath: spec.language === 'binary' ? spec.filePath : undefined,
+              binaryFileName: path.basename(spec.filePath),
+              commands: [{ cmd: spec.cmd, args: spec.args, stdin: stdinBytes }],
+              triggeredBy: 'user',
+              timeoutMs: spec.timeoutMs,
+              allowReadOnlySystemPaths: spec.allowReadOnlySystemPaths,
+            });
+            const replayTrace = replayTraces[0];
+            if (!replayTrace) {
+              return markReplayUnavailable(
+                'replay_failed',
+                'Aucune trace retournée par le sandbox pendant le rejeu.',
+              );
+            }
+            replayedManifest = buildEvidenceManifest({
+              tool: 'jedi_sandbox_command',
+              targetPath: spec.filePath,
+              targetSha256: targetHash.sha256,
+              targetArtifactId: null,
+              targetOrigin: targetHash.sha256 ? 'path' : 'unavailable',
+              targetUnavailableReason: targetHash.reason,
+              argv: [replayTrace.cmd, ...replayTrace.args],
+              stdinSha256: sha256Hex(stdinBytes),
+              envKeys: sandboxEnvKeys(unshareAvailable ? [] : ['LD_PRELOAD']),
+              exitCode: replayTrace.exitCode,
+              signal: null,
+              stdout: replayTrace.stdout,
+              stderr: replayTrace.stderr,
+              durationMs: replayTrace.durationMs,
+              sandboxMode: unshareAvailable ? 'unshare' : 'ld_preload_shim',
+              sandboxNamespaces: unshareNamespaces(unshareAvailable, replayTrace.networkIsolated),
+              networkPolicy: getSandboxNetworkPolicy(),
+              networkIsolated: replayTrace.networkIsolated,
+              workerId: null,
+              workerName: null,
+              dockerImage: null,
+              dockerImageDigest: null,
+              unavailableReasons: { signal: 'signal non exposé par la trace sandbox' },
+            });
+          } else {
+            const iso = await assertSandboxIsolationReady('replay_evidence');
+            const targetHash = await sha256File(spec.binaryPath);
+            const stdinBytes = Buffer.from(spec.stdinBase64, 'base64');
+            const res = await runBinaryLocal({
+              binaryPath: spec.binaryPath,
+              mode: spec.mode,
+              stdinBase64: spec.stdinBase64,
+              argv: spec.argv,
+              timeoutMs: spec.timeoutMs,
+              isolateNetwork: iso.unshareAvailable,
+            });
+            replayedManifest = buildEvidenceManifest({
+              tool: 'jedi_run_binary',
+              targetPath: spec.binaryPath,
+              targetSha256: targetHash.sha256,
+              targetArtifactId: null,
+              targetOrigin: targetHash.sha256 ? 'path' : 'unavailable',
+              targetUnavailableReason: targetHash.reason,
+              argv: [spec.binaryPath, ...res.argv],
+              stdinSha256: sha256Hex(stdinBytes),
+              envKeys: sandboxEnvKeys(),
+              exitCode: res.exitCode,
+              signal: res.signal,
+              stdout: res.stdout,
+              stderr: res.stderr,
+              durationMs: res.durationMs,
+              sandboxMode: iso.unshareAvailable ? 'unshare_prlimit' : 'prlimit_local',
+              sandboxNamespaces: unshareNamespaces(iso.unshareAvailable, res.networkIsolated),
+              networkPolicy: getSandboxNetworkPolicy(),
+              networkIsolated: res.networkIsolated,
+              workerId: null,
+              workerName: null,
+              dockerImage: null,
+              dockerImageDigest: null,
+            });
+          }
+
+          const comparison = compareManifests(recordedManifest, replayedManifest);
+          const justification = comparison.match
+            ? `Rejeu identique de ${replayedManifest.tool} : cible, argv, stdin, exit code, signal et stdout concordent.`
+            : `Rejeu divergent : ${comparison.divergences.slice(0, 6).join(' ; ')}`;
+          const newLevel = assignEvidenceLevel({
+            hasReplay: true,
+            replayMatch: comparison.match,
+            primitiveDemonstrated: false,
+            fixVerified: false,
+            justification,
+          });
+          const timestamp = new Date().toISOString();
+          const updated = ledger.updateEvidenceReplay(evidenceId, {
+            level: newLevel,
+            replayStatus: comparison.match ? 'matched' : 'mismatched',
+            replayJustification: justification,
+            replayedAt: timestamp,
+          });
+          return {
+            ok: true,
+            evidenceId,
+            matched: comparison.match,
+            match: comparison.match,
+            level: updated?.level ?? newLevel,
+            previousLevel: existing.level,
+            replayStatus: updated?.replayStatus ?? (comparison.match ? 'matched' : 'mismatched'),
+            divergences: comparison.divergences,
+            justification,
+            recordedManifest,
+            replayedManifest,
+            replayedAt: timestamp,
+          };
+        }
+
         const filePath = assertSafeInputPath(readRequiredString(args, 'filePath', 4096), {
           label: 'fichier cible',
           mustExist: true,
@@ -2057,7 +2765,7 @@ export function createJediMcpTools(ctx: {
         ): Promise<Record<string, unknown>> => {
           const targetUrl = `${remoteControlBase}${routePath}`;
           await assertRemoteEndpointAllowed(targetUrl);
-          const apiToken = (process.env.JEDI_API_TOKEN ?? '').trim();
+          const apiToken = resolveJediApiToken();
           const headers: Record<string, string> = { Accept: 'application/json' };
           if (apiToken) headers.Authorization = `Bearer ${apiToken}`;
           if (init?.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -2090,7 +2798,7 @@ export function createJediMcpTools(ctx: {
         const streamUploadArtifact = async (safePath: string): Promise<string> => {
           const targetUrl = `${remoteControlBase}/api/artifacts/upload`;
           await assertRemoteEndpointAllowed(targetUrl);
-          const apiToken = (process.env.JEDI_API_TOKEN ?? '').trim();
+          const apiToken = resolveJediApiToken();
           const headers: Record<string, string> = {
             'Content-Type': 'application/octet-stream',
             'x-jedi-filename': encodeURIComponent(path.basename(safePath)),
@@ -2513,7 +3221,7 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_triage_session',
       description:
-        'Pilote la méthode de triage A/B/C (Confiance-d’abord par lots de 5, Bruit-d’abord, Impact-d’abord) : verrouillage séquentiel du RAG pendant la passe A étape 1, budget temps avec conseil de bascule, journalisation structurée, scan indépendant SAST/motifs, registre FP/FN et clôture formelle « cible saine ».',
+        'Pilote la méthode de triage A/B/C (Confiance-d’abord par lots de 5, Bruit-d’abord, Impact-d’abord) : verrouillage séquentiel du RAG pendant la passe A étape 1, budget temps avec conseil de bascule, planification par score (plan), journalisation structurée, scan indépendant SAST/motifs, registre FP/FN et certificat borné de non-détection (close_clean : rien trouvé dans ces zones, avec ce budget).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -2527,6 +3235,7 @@ export function createJediMcpTools(ctx: {
               'sast_scan',
               'record_fp_fn',
               'list_fp_fn',
+              'plan',
               'close_clean',
               'list_closures',
             ],
@@ -2569,12 +3278,85 @@ export function createJediMcpTools(ctx: {
           coveredZones: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Zones couvertes confirmées avant clôture « cible saine ».',
+            maxItems: 30,
+            description: 'Zones couvertes confirmées avant le certificat borné de non-détection (close_clean).',
           },
           humanReviewPoints: {
             type: 'array',
             items: { type: 'string' },
+            maxItems: 10,
             description: '2–3 points jugés « sensibles mais propres » à faire relire par un humain avant clôture.',
+          },
+          unknowns: {
+            type: 'array',
+            items: { type: 'string' },
+            maxItems: 100,
+            description:
+              'Zones non analysées, code mort, timeouts, obfuscation (close_clean ; défaut explicite : ["non déclarés"]).',
+          },
+          coverage: {
+            type: 'object',
+            description:
+              'Couverture mesurée (close_clean ; défaut : functionsCovered=0, method="non mesurée").',
+            properties: {
+              functionsCovered: { type: 'number', minimum: 0 },
+              blocksCovered: { type: 'number', minimum: 0 },
+              branchesPct: { type: 'number', minimum: 0, maximum: 100 },
+              method: { type: 'string', maxLength: 160 },
+            },
+            required: ['functionsCovered'],
+            additionalProperties: false,
+          },
+          budgetSpent: {
+            type: 'object',
+            description: 'Budget consommé pour le certificat (close_clean ; défaut dérivé du budget de session).',
+            properties: {
+              minutes: { type: 'number', minimum: 0 },
+              executions: { type: 'integer', minimum: 0 },
+              symbolicQueries: { type: 'integer', minimum: 0 },
+            },
+            additionalProperties: false,
+          },
+          planFactors: {
+            type: 'array',
+            maxItems: 100,
+            description:
+              'Facteurs 0..1 par point d’entrée pour action=plan. Facteur absent = 0.5 (inconnu, signalé). Sinon dérivés des entryPoints de la session avec 0.5 si inconnu.',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', maxLength: 200 },
+                trustExposure: { type: 'number', minimum: 0, maximum: 1 },
+                sinkReachability: { type: 'number', minimum: 0, maximum: 1 },
+                missingMitigations: { type: 'number', minimum: 0, maximum: 1 },
+                expectedCoverageGain: { type: 'number', minimum: 0, maximum: 1 },
+              },
+              required: ['name'],
+              additionalProperties: false,
+            },
+          },
+          weights: {
+            type: 'object',
+            description:
+              'Poids optionnels pour action=plan (défaut 0.35/0.3/0.25/0.1 ; chacun dans 0..1).',
+            properties: {
+              trustExposure: { type: 'number', minimum: 0, maximum: 1 },
+              sinkReachability: { type: 'number', minimum: 0, maximum: 1 },
+              missingMitigations: { type: 'number', minimum: 0, maximum: 1 },
+              expectedCoverageGain: { type: 'number', minimum: 0, maximum: 1 },
+            },
+            additionalProperties: false,
+          },
+          planWeights: {
+            type: 'object',
+            description: 'Alias de "weights" pour action=plan.',
+            properties: {
+              trustExposure: { type: 'number', minimum: 0, maximum: 1 },
+              sinkReachability: { type: 'number', minimum: 0, maximum: 1 },
+              missingMitigations: { type: 'number', minimum: 0, maximum: 1 },
+              expectedCoverageGain: { type: 'number', minimum: 0, maximum: 1 },
+            },
+            additionalProperties: false,
           },
           sastDisposition: {
             type: 'string',
@@ -2582,7 +3364,7 @@ export function createJediMcpTools(ctx: {
             description: 'Obligatoire pour close_clean si sast_scan a remonté des alertes à écarter.',
           },
           notes: { type: 'string', description: 'Notes finales optionnelles pour close_clean.' },
-          exportDir: { type: 'string', description: 'Dossier autorisé optionnel pour exporter la fiche de clôture Markdown.' },
+          exportDir: { type: 'string', description: 'Dossier autorisé optionnel pour exporter le certificat Markdown.' },
           limit: { type: 'integer', minimum: 1, maximum: 100 },
         },
         required: ['action'],
@@ -2617,6 +3399,12 @@ export function createJediMcpTools(ctx: {
             'maxFindings',
             'coveredZones',
             'humanReviewPoints',
+            'unknowns',
+            'coverage',
+            'budgetSpent',
+            'planFactors',
+            'weights',
+            'planWeights',
             'sastDisposition',
             'notes',
             'exportDir',
@@ -2632,6 +3420,7 @@ export function createJediMcpTools(ctx: {
           | 'sast_scan'
           | 'record_fp_fn'
           | 'list_fp_fn'
+          | 'plan'
           | 'close_clean'
           | 'list_closures';
         const store = getJediStore();
@@ -2698,7 +3487,7 @@ export function createJediMcpTools(ctx: {
                   `Listez un premier lot de ${batchSize} points d’entrée max avec leur indicateur de confiance (sans anonymiser les vrais noms), ` +
                   'puis appelez jedi_triage_session(advance).'
                 : `Méthode ${method} démarrée (${method === 'B' ? 'Bruit-d’abord' : 'Impact-d’abord'}). ` +
-                  'Pensez à consigner vos constats (log) et à exécuter sast_scan avant toute clôture « cible saine ».',
+                  'Pensez à consigner vos constats (log) et à exécuter sast_scan avant toute clôture via close_clean (certificat borné de non-détection).',
           };
         }
 
@@ -2827,9 +3616,197 @@ export function createJediMcpTools(ctx: {
           };
         }
 
+        if (action === 'plan') {
+          const weights = parsePlanWeights(args);
+          const parsedFactors = parsePlanFactorsArg(args.planFactors);
+          const assumptions: string[] = [];
+          let candidates: Array<{
+            name: string;
+            factors: Record<PlanFactorKey, number>;
+            defaultedFactors: PlanFactorKey[];
+            source: 'planFactors' | 'session.entryPoints';
+          }>;
+
+          if (parsedFactors.length > 0) {
+            candidates = parsedFactors.map((f) => ({
+              ...f,
+              source: 'planFactors' as const,
+            }));
+            const hasDefaulted = parsedFactors.some((f) => f.defaultedFactors.length > 0);
+            if (hasDefaulted) {
+              assumptions.push(
+                'Facteurs absents de planFactors fixés à 0.5 (valeur inconnue, non mesurée).',
+              );
+            }
+          } else {
+            if (session.entryPoints.length === 0) {
+              throw new McpInputError(
+                'Aucun point à planifier : fournissez "planFactors" (max 100, facteurs 0..1) ou validez des points d’entrée via jedi_triage_session(action: "advance").',
+              );
+            }
+            if (session.entryPoints.length > MAX_PLAN_POINTS) {
+              assumptions.push(
+                `Seuls les ${MAX_PLAN_POINTS} premiers points d’entrée sur ${session.entryPoints.length} sont planifiés.`,
+              );
+            }
+            assumptions.push(
+              'Facteurs dérivés des entryPoints de la session : aucune mesure numérique fournie, chaque facteur inconnu vaut 0.5.',
+            );
+            candidates = session.entryPoints.slice(0, MAX_PLAN_POINTS).map((ep) => ({
+              name: ep.name.slice(0, 200),
+              factors: {
+                trustExposure: UNKNOWN_PLAN_FACTOR,
+                sinkReachability: UNKNOWN_PLAN_FACTOR,
+                missingMitigations: UNKNOWN_PLAN_FACTOR,
+                expectedCoverageGain: UNKNOWN_PLAN_FACTOR,
+              },
+              defaultedFactors: [...PLAN_FACTOR_KEYS],
+              source: 'session.entryPoints' as const,
+            }));
+          }
+
+          const scored = candidates.map((candidate) => {
+            const breakdown = {} as Record<PlanFactorKey, number>;
+            let rawScore = 0;
+            for (const key of PLAN_FACTOR_KEYS) {
+              const contribution = weights[key] * candidate.factors[key];
+              rawScore += contribution;
+              breakdown[key] = roundTo(contribution, 6);
+            }
+            return {
+              name: candidate.name,
+              score: roundTo(rawScore, 6),
+              breakdown,
+              factors: candidate.factors,
+              defaultedFactors: candidate.defaultedFactors,
+              source: candidate.source,
+            };
+          });
+          scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'fr'));
+          const points = scored.map((point, idx) => ({ rank: idx + 1, ...point }));
+
+          // Stratégie recommandée d'après les contributions dominantes du
+          // meilleur point : confiance (A), bruit/atteignabilité (B), impact (C).
+          const top = points[0];
+          const strategyCandidates: Array<{
+            strategy: 'A' | 'B' | 'C';
+            key: PlanFactorKey;
+            contribution: number;
+            factorValue: number;
+          }> = [
+            {
+              strategy: 'A',
+              key: 'trustExposure',
+              contribution: top.breakdown.trustExposure,
+              factorValue: top.factors.trustExposure,
+            },
+            {
+              strategy: 'B',
+              key: 'sinkReachability',
+              contribution: top.breakdown.sinkReachability,
+              factorValue: top.factors.sinkReachability,
+            },
+            {
+              strategy: 'C',
+              key: 'missingMitigations',
+              contribution: top.breakdown.missingMitigations,
+              factorValue: top.factors.missingMitigations,
+            },
+          ];
+          let selected = strategyCandidates[0];
+          for (const candidate of strategyCandidates) {
+            if (candidate.contribution > selected.contribution) selected = candidate;
+          }
+          let strategyReason = `Contribution dominante du meilleur point (${top.name}) sur ${selected.key}.`;
+          if (selected.contribution <= 0) {
+            let selectedByValue = strategyCandidates[0];
+            for (const candidate of strategyCandidates) {
+              if (candidate.factorValue > selectedByValue.factorValue) selectedByValue = candidate;
+            }
+            selected = selectedByValue;
+            strategyReason =
+              selected.factorValue > 0
+                ? `Poids nuls sur les contributions : facteur brut dominant du meilleur point (${top.name}) sur ${selected.key}.`
+                : 'Aucun facteur discriminant : méthode A (Confiance-d’abord) recommandée par défaut.';
+          }
+          const strategy = selected.strategy;
+
+          const marginalGainZero = !points.some((p) =>
+            PLAN_FACTOR_KEYS.some((key) => p.factors[key] > UNKNOWN_PLAN_FACTOR),
+          );
+          const budget = computeBudgetState(session);
+          const logs = store.listTriageLogs(session.id, 100);
+          const nowMs = Date.now();
+          const recentWindowMinutes = Math.max(
+            1,
+            Math.min(5, session.budgetMinutes),
+          );
+          const recentWindowMs = recentWindowMinutes * 60_000;
+          const recentLogs = logs.filter((l) => {
+            const t = Date.parse(l.createdAt);
+            return Number.isFinite(t) && nowMs - t <= recentWindowMs;
+          });
+          const noRecentLog = recentLogs.length === 0;
+          const pivotReasons: string[] = [];
+          if (budget.budgetExceeded && noRecentLog) {
+            pivotReasons.push(
+              `Budget dépassé (${budget.elapsedMinutes}/${session.budgetMinutes} min) sans log récent (${logs.length} log(s) au total, fenêtre ${recentWindowMinutes} min).`,
+            );
+          }
+          if (budget.budgetExceeded && marginalGainZero) {
+            pivotReasons.push(
+              'Gain marginal nul : aucun facteur > 0.5 alors que le budget est dépassé.',
+            );
+          }
+          // Bascule seulement si le budget est réellement dépassé ET qu'il n'y a
+          // plus de signal récent ou plus aucun facteur discriminant.
+          const pivotSuggested = budget.budgetExceeded && (noRecentLog || marginalGainZero);
+
+          const planLog = store.addTriageLog({
+            id: `tl-${crypto.randomBytes(6).toString('hex')}`,
+            sessionId: session.id,
+            method: session.method,
+            phase: session.phase,
+            modelName: readOptionalString(args, 'modelName', 120) ?? session.modelName,
+            zone: null,
+            inputSummary: `plan: ${points.length} point(s), stratégie ${strategy}`,
+            rawOutcome: JSON.stringify({
+              strategy,
+              pivotSuggested,
+              weights,
+              top: points.slice(0, 10).map((p) => ({ name: p.name, score: p.score })),
+            }),
+          });
+
+          return {
+            ok: true,
+            sessionId: session.id,
+            method: session.method,
+            phase: session.phase,
+            weights,
+            points,
+            strategy,
+            recommendedStrategy: strategy,
+            strategyLabel: STRATEGY_LABELS[strategy],
+            strategyReason,
+            pivotSuggested,
+            pivotReasons,
+            marginalGainZero,
+            budget,
+            logs: {
+              total: logs.length,
+              recent: recentLogs.length,
+              recentWindowMinutes,
+            },
+            assumptions,
+            log: planLog,
+            logId: planLog.id,
+          };
+        }
+
         if (action === 'advance') {
           if (session.phase === 'closed_clean') {
-            throw new McpInputError('Cette session est déjà clôturée « cible saine ».');
+            throw new McpInputError('Cette session est déjà clôturée (certificat borné de non-détection).');
           }
           const pivotTo = readOptionalEnum(args, 'pivotTo', ['A', 'B', 'C'] as const);
           if (pivotTo && pivotTo !== session.method) {
@@ -2931,9 +3908,9 @@ export function createJediMcpTools(ctx: {
         if (session.phase === 'closed_clean') {
           throw new McpInputError('Cette session est déjà clôturée.');
         }
-        // Durcissement : la clôture « saine » exige d'être sorti de la
-        // cartographie de confiance (Passe A étape 1) et d'avoir au moins un
-        // constat journalisé — pas seulement des arguments déclaratifs.
+        // Durcissement : le certificat borné de non-détection exige d'être
+        // sorti de la cartographie de confiance (Passe A étape 1) et d'avoir
+        // au moins un constat journalisé — pas seulement des arguments déclaratifs.
         if (session.method === 'A' && session.phase === 'trust_mapping') {
           throw new McpInputError(
             'Clôture refusée : la Passe A étape 1 (trust_mapping) n’est pas terminée. Listez un lot de points d’entrée (max 5) puis appelez jedi_triage_session(action: "advance") (ou basculez vers B/C) avant close_clean.',
@@ -2977,6 +3954,31 @@ export function createJediMcpTools(ctx: {
           );
         }
 
+        const suppliedUnknowns = readOptionalStringArray(args, 'unknowns', 100, 300) ?? [];
+        const uniqueUnknowns = Array.from(
+          new Set(suppliedUnknowns.map((u) => u.trim()).filter(Boolean)),
+        );
+        const unknowns = uniqueUnknowns.length > 0 ? uniqueUnknowns : [...DEFAULT_UNKNOWNS];
+        const coverage = parseCoverageArg(args.coverage);
+        // Défaut honnête : sans couverture réellement mesurée, le périmètre
+        // inconnu doit être déclaré explicitement (pas de défaut silencieux),
+        // sinon le certificat borné laisserait croire à une couverture totale.
+        const usesDefaultCoverage = coverage.method === DEFAULT_COVERAGE.method;
+        const unknownsAreDefault =
+          uniqueUnknowns.length === DEFAULT_UNKNOWNS.length &&
+          uniqueUnknowns.every((u, i) => u === DEFAULT_UNKNOWNS[i]);
+        if (usesDefaultCoverage && (uniqueUnknowns.length === 0 || unknownsAreDefault)) {
+          throw new McpInputError(
+            'Clôture refusée : coverage.method vaut "non mesurée" (défaut) et "unknowns" n’est pas déclaré explicitement. ' +
+              'Décrivez les zones non analysées, le code mort, les timeouts ou l’obfuscation via unknowns (ex. ["code mort", "timeouts réseau non testés"]), ' +
+              'ou fournissez une couverture réellement mesurée dans coverage ({ functionsCovered, method: "points d’arrêt manuels" }). ' +
+              'Le certificat borné doit dire ce qu’il ne prouve pas.',
+          );
+        }
+        // Défaut honnête : le budget consommé est borné par le budget alloué à
+        // la session tant qu'aucune mesure explicite n'est fournie.
+        const budgetSpent = parseBudgetSpentArg(args.budgetSpent, session.budgetMinutes);
+
         const methodsUsed = Array.from(
           new Set([session.method, ...session.pivotHistory.map((p) => p.from), ...logs.map((l) => l.method)]),
         );
@@ -2988,18 +3990,46 @@ export function createJediMcpTools(ctx: {
           const safeDir = assertSafeInputPath(rawExportDir, { label: 'dossier d’export clôture' });
           await fs.mkdir(safeDir, { recursive: true });
           const base = `${session.targetName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 48)}-${closureId}`;
-          exportPath = path.join(safeDir, `${base}-saine.md`);
+          exportPath = path.join(safeDir, `${base}-certificat-non-detection.md`);
           const md = [
-            `# Clôture « Cible saine » — ${session.targetName}`,
+            `# Certificat borné de non-détection — ${session.targetName}`,
+            '',
+            '> **Résultat borné** : rien trouvé dans ces zones, avec ce budget. Ce constat ne prouve pas l’absence de vulnérabilité hors du périmètre, des méthodes et du budget déclarés ci-dessous.',
             '',
             `- **Session** : ${session.id}`,
             `- **Version playbooks** : ${PLAYBOOKS_VERSION}`,
             `- **Méthodes utilisées** : ${methodsUsed.join(', ')}`,
-            `- **Zones couvertes** : ${allZones.join(', ')}`,
-            `- **Scan indépendant** : ${session.sastSummary || 'effectué'} (preuve : \`${session.sastEvidenceId}\`, statut : ${sastDisposition ?? 'clean'})`,
             `- **Date** : ${new Date().toISOString()}`,
             '',
-            '## Points sensibles mais propres à relire (humain)',
+            '## Zones couvertes',
+            ...allZones.map((z) => `- ${z}`),
+            '',
+            '## Couverture',
+            `- **Fonctions couvertes** : ${coverage.functionsCovered}`,
+            ...(coverage.blocksCovered !== undefined
+              ? [`- **Blocs couverts** : ${coverage.blocksCovered}`]
+              : []),
+            ...(coverage.branchesPct !== undefined
+              ? [`- **Branches (%)** : ${coverage.branchesPct}`]
+              : []),
+            `- **Méthode** : ${coverage.method}`,
+            '',
+            '## Budget consommé',
+            `- **Minutes** : ${budgetSpent.minutes}`,
+            ...(budgetSpent.executions !== undefined
+              ? [`- **Exécutions** : ${budgetSpent.executions}`]
+              : []),
+            ...(budgetSpent.symbolicQueries !== undefined
+              ? [`- **Requêtes symboliques** : ${budgetSpent.symbolicQueries}`]
+              : []),
+            '',
+            '## Unknowns (zones non analysées, code mort, timeouts, obfuscation)',
+            ...unknowns.map((u) => `- ${u}`),
+            '',
+            '## Scan indépendant',
+            `- **Analyse** : ${session.sastSummary || 'effectué'} (preuve : \`${session.sastEvidenceId}\`, statut : ${sastDisposition ?? 'clean'})`,
+            '',
+            '## Revue humaine (points sensibles mais propres à relire)',
             ...humanReviewPoints.map((p) => `- ${p}`),
             ...(notes ? ['', '## Notes', notes] : []),
             '',
@@ -3018,6 +4048,9 @@ export function createJediMcpTools(ctx: {
           sastFindingsCount: sastCount,
           sastDisposition: sastDisposition ?? (sastCount > 0 ? 'false_positives_reviewed' : 'clean'),
           humanReviewPoints,
+          unknowns,
+          coverage,
+          budgetSpent,
           notes,
           exportPath,
         });
@@ -3033,6 +4066,7 @@ export function createJediMcpTools(ctx: {
           ok: true,
           closed: true,
           closure,
+          statement: 'rien trouvé dans ces zones, avec ce budget',
           ...(allZones.length < 2
             ? {
                 warning:

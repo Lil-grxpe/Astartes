@@ -1,0 +1,4 @@
+{
+  "vulnerable": true,
+  "bugType": "integer_overflow"
+}

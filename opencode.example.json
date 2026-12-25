@@ -1,6 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "opencode/deepseek-v4.1-flash-free",
   "default_agent": "jedi",
   "mcp": {
     "servers": {
@@ -11,13 +10,7 @@
           "mcp/launch.mjs"
         ],
         "environment": {
-          "JEDI_MCP_MAX_OUTPUT_BYTES": "49152",
-          "JEDI_STORE_DIR": "/home/lilgrxpe/.local/share/jedi-opencode",
-          "JEDI_SANDBOX_NETWORK": "full",
-          "JEDI_PWN_NATIVE_EXEC": "true",
-          "JEDI_WINE_PE_EXEC": "true",
-          "JEDI_GHIDRA_TIMEOUT_MS": "600000",
-          "JEDI_MAX_ARTIFACT_MB": "1024"
+          "JEDI_MCP_MAX_OUTPUT_BYTES": "49152"
         },
         "disabled": false
       }

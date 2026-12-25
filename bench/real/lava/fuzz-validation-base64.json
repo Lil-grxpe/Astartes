@@ -1,0 +1,93 @@
+{
+  "target": "lava-m/base64",
+  "fuzzer": "AFL++ 4.09c (cmplog)",
+  "seconds": 120,
+  "image": "worker-jedi-pwn-worker:latest",
+  "crashesSaved": 61,
+  "crashesWithBugMessage": 58,
+  "distinctIndexedBugsByTriggerId": [
+    1,
+    222,
+    235,
+    253,
+    255,
+    276,
+    278,
+    284,
+    386,
+    554,
+    556,
+    558,
+    560,
+    562,
+    566,
+    572,
+    573,
+    576,
+    582,
+    583,
+    584,
+    774,
+    776,
+    778,
+    780,
+    782,
+    784,
+    786,
+    788,
+    790,
+    792,
+    798,
+    804,
+    805,
+    806,
+    813,
+    815,
+    817,
+    831,
+    832,
+    835,
+    841,
+    842,
+    843
+  ],
+  "distinctIndexedSitesByFrame": [
+    "lib/base64.c:360",
+    "lib/base64.c:412",
+    "lib/base64.c:417",
+    "lib/base64.c:435"
+  ],
+  "examples": [
+    {
+      "crash": 1,
+      "message": "Successfully triggered bug 1",
+      "frame": "#0  0x00005631a24e74da in decode_4 (in=0x7ffd760c25fc <error: Cannot access memory at address 0x7ffd760c25fc>, inlen=8, outp=0x7ffd1595b7f0, outleft=0x7ffd1595b",
+      "bugIndexId": "1"
+    },
+    {
+      "crash": 2,
+      "message": "Successfully triggered bug 1",
+      "frame": "#0  0x000055770c38d4da in decode_4 (in=0x7ffde27cec50 <error: Cannot access memory at address 0x7ffde27cec50>, inlen=4, outp=0x7ffd82067e40, outleft=0x7ffd82067",
+      "bugIndexId": "1"
+    },
+    {
+      "crash": 3,
+      "message": "Successfully triggered bug 573",
+      "frame": "#0  __GI___fileno (fp=0x7f9bebeb1420) at ./libio/fileno.c:35",
+      "bugIndexId": "573"
+    },
+    {
+      "crash": 4,
+      "message": "Successfully triggered bug 556",
+      "frame": "#0  __GI___fileno (fp=0x7f66722d0278) at ./libio/fileno.c:35",
+      "bugIndexId": "556"
+    },
+    {
+      "crash": 5,
+      "message": "Successfully triggered bug 842",
+      "frame": "#0  __GI__IO_fflush (fp=0x7f5aa79df128) at ./libio/iofflush.c:39",
+      "bugIndexId": "842"
+    }
+  ],
+  "note": "Attribution: message \"Successfully triggered bug N\" compar\u00e9 \u00e0 lavaTriggerId, et frame gdb fichier:ligne compar\u00e9e \u00e0 l'index."
+}
