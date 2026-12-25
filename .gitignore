@@ -11,3 +11,4 @@ artifacts/
 docker-compose.override.yml
 worker/docker-compose.override.yml
 opencode.json
+bench/worker-tests/.upload-cache/
