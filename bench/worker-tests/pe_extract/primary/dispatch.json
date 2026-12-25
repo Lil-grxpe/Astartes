@@ -1,0 +1,1 @@
+{"job":{"id":"WJOB-72D33B71E39D4CFF","auditId":"opencode-10752500","projectName":"WinPcap_4_1_3.exe","kind":"pe_extract","targetFunction":"main","language":"binary","status":"queued","requiredCapabilities":["pe_extract"],"payloadSummary":"pe_extract · WinPcap_4_1_3.exe","createdAt":"2026-12-25T11:45:47.880Z"},"onlineWorkers":2}

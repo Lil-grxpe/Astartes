@@ -1,0 +1,29 @@
+{
+  "bugId": "CLI-APR",
+  "verified": false,
+  "beforePassed": 0,
+  "beforeFailed": 1,
+  "afterPassed": 1,
+  "afterFailed": 1,
+  "gate1CounterExampleFixed": true,
+  "gate2RegressionSuitePassed": false,
+  "gate3DifferentialFuzzPassed": true,
+  "differentialFuzzExecs": 0,
+  "differentialFuzzNewFailures": 0,
+  "afterCoverage": {
+    "tool": "gcc gcov",
+    "linePct": 100,
+    "branchPct": null,
+    "funcsPct": null,
+    "coveredLines": [
+      9,
+      11
+    ],
+    "uncoveredLines": [],
+    "totalLines": 13
+  },
+  "rawOutput": "[JEDI_TEST] SC-01|PASS|0.1|entree longue: rc=-1 guard=127\n[JEDI_TEST] SC-02|FAIL|0.1|entree nominale: rc=-1 name= guard=127\n",
+  "durationMs": 552,
+  "patchedSourceCode": "#include <string.h>\n\nstruct name_box {\n    char name[8];\n    unsigned char guard;\n};\n\n/* FAUX correctif: rejette toujours, casse le comportement nominal. */\nint copy_name(struct name_box *box, const char *src) {\n    (void)box; (void)src;\n    return -1;\n}\n"
+}
+exit=2

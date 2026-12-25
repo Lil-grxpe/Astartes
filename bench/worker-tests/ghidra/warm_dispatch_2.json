@@ -1,0 +1,1 @@
+{"job":{"id":"WJOB-CDD72C9EE8104A8A","auditId":"opencode-be6be644","projectName":"toy.elf","kind":"ghidra_decompile","targetFunction":"check_password","language":"binary","status":"queued","requiredCapabilities":["ghidra"],"payloadSummary":"ghidra_decompile · toy.elf","createdAt":"2026-12-25T11:47:22.360Z"},"onlineWorkers":2}

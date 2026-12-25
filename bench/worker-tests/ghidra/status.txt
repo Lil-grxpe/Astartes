@@ -1,0 +1,1 @@
+PASS	cache froid=false puis chaud=true sur le meme worker, fonctions>0

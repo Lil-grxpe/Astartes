@@ -1,0 +1,1 @@
+PASS	Authenticode present + artefacts restitues (cas primaire); verification de chaine limitee (voir rapport)

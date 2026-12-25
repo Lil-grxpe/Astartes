@@ -99,3 +99,20 @@ tests exécutés, oracle rejoué, manifeste validé. Un item ne compte que si sa
   clôture sont testés, pas seulement documentés.
 - Les corpus validés le sont réellement : oracle → crash ASan confirmé, graine → pas de crash,
   vérifié indépendamment par l'orchestrateur sur Juliet, Linux B, Linux A et un index LAVA.
+
+## 11. Tests workers Docker (niveau 6)
+
+Campagne réelle du 25/12/2026 (API `127.0.0.1:3000`, workers heavy et pwn en ligne),
+détaillée dans `docs/RAPPORT-TESTS-WORKERS.md` :
+
+| Test | Résultat | Preuve / limite |
+|---|---|---|
+| `pe_extract` | PASS (partiel) | Job exit 0, Authenticode présent, 15 artefacts, 10/10 sha256 conformes. `osslsigncode verify` sort en 1 : la chaîne de certification n'est pas approuvée par le magasin CA du worker (signature et digest valides). Bug `LZMAError` sur `wrar561.exe` **corrigé** puis rejoué (exit 0). |
+| `wine_pe` | PASS | Job exit 0 en 38 s : MSI 3CX + 24 DLL restitués. |
+| `ghidra` | PASS | Même binaire : froid (`ghidraCacheHit=false`, 18,5 s) puis chaud (`true`, 10,1 s), 2 fonctions. |
+| `afl_fuzz` | PASS après correctif | `WJOB-938E8D551914474B` : 1 crash, 30 % de couverture, 6 989 exécutions. Corrections : sonde de capacité (afl-fuzz présent malgré `-h` en code 1) et transmission de `durationSec`/`seed`/`fileInputArg`/`qemuMode` par `/api/worker-jobs/direct`. Une cible non instrumentée est rejetée par AFL (il faut `afl-clang-fast`). |
+| `verify_patch` | PASS | Vrai correctif `verified=true` (3 portes) ; noop → `gate1=false` ; régression → `gate2=false`. Exécution locale sandbox, pas worker. |
+| `libfuzzer` | BLOQUÉ | `clang` absent de l'hôte et aucun kind worker `libfuzzer`. Aucune entrée de crash inventée. |
+
+Autres limites relevées : le cache Ghidra est par worker (deux workers ⇒ deux caches),
+et l'artefact lourd 3CX reste dans le store (pas d'API de suppression).

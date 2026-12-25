@@ -1,0 +1,5 @@
+{
+  "kind": "afl_fuzz",
+  "artifactId": "779f5908-7b93-42fb-b151-07da192df032",
+  "fileName": "toy_afl.elf"
+}

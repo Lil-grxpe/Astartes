@@ -1,0 +1,6 @@
+cible: /home/lilgrxpe/Projets/JEDI-OPENCODE/.jedi-store/real-corpus/windows/wireshark-cve-2014-2299/app/WinPcap_4_1_3.exe
+job: WJOB-72D33B71E39D4CFF
+authenticode: present=true
+verification osslsigncode: chaine non approuvee par le magasin CA du worker
+  (digest PKCS7 identique; 'Number of verified signatures: 1'; exit=1)
+artefacts restitues: voir primary/artifacts/manifest.json

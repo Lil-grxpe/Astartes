@@ -72,8 +72,9 @@ Légende : `[x]` fait et vérifié · `[~]` en cours / partiel · `[ ]` à faire
       documentée de ne pas le garder par défaut. Requêtes encore subjectives.
 - [-] Niveau 5 (comparaison de modèles) : bloqué par la limite d'usage du fournisseur gratuit ;
       à relancer quand un crédit/abonnement est disponible.
-- [~] Niveau 6 (workers Docker) : `pe_extract`, Wine/Xvfb et Ghidra validés par des jobs réels
-      plus tôt ; AFL++/libFuzzer et `verify-patch` restent à reprouver sur worker.
+- [x] Niveau 6 (workers Docker) : `pe_extract`, Wine/Xvfb, Ghidra froid/chaud, AFL++ (après
+      correctif sonde+API : 1 crash, 30 % de couverture) et `verify-patch` (vrai/faux correctif)
+      prouvés par des jobs réels. `libfuzzer` reste bloqué (clang absent, pas de kind worker).
 - Corpus réels (tous vérifiés par l'orchestrateur) :
   - **Juliet/SARD** : source NIST SHA-256, 400 cas indexés, 347 validés au manifeste
     (152 vulnérables + 195 corrigés, 9 CWE), 53 exclus avec raison ; bad → ASan, good → exit 0.

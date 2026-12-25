@@ -1,0 +1,1 @@
+{"job":{"id":"WJOB-8F1E5283F6274319","auditId":"opencode-4e18bb50","projectName":"3CXPhoneSystem20.exe","kind":"wine_pe","targetFunction":"main","language":"binary","status":"queued","requiredCapabilities":["wine"],"payloadSummary":"wine_pe · 3CXPhoneSystem20.exe","createdAt":"2026-12-25T11:45:57.608Z"},"onlineWorkers":2}

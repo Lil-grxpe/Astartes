@@ -45,11 +45,29 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE_NAMES = ['staticSource', 'staticBinary', 'dynamicRun', 'dynamicGdb'] as const;
 type EngineName = (typeof ENGINE_NAMES)[number];
 
+interface CompileSpec {
+  /** Source à compiler, relative au dossier de la cible (défaut : main.c). */
+  source?: string;
+  /** Flags gcc ; défaut : -O0 -g -std=gnu11. */
+  flags?: string[];
+}
+
+interface PatchDiffSpec {
+  /** Source corrigée (v2), relative au dossier de la cible. */
+  fixedSource: string;
+  /** Flags de compilation de la version corrigée. */
+  fixedFlags?: string[];
+}
+
 interface ExpectedFile {
   vulnerable: boolean;
   bugType?: string;
   function?: string;
   crashingInput?: string;
+  /** Mode aveugle uniquement : personnalise source/flags de compilation. */
+  compile?: CompileSpec;
+  /** Mode aveugle uniquement : rejoue la découverte sur la version corrigée. */
+  patchDiff?: PatchDiffSpec;
 }
 
 interface EngineOutcome {
@@ -162,7 +180,7 @@ function parseArgs(argv: string[]): ParsedOptions {
     } else if (arg === '--blind-total-budget') {
       const parsed = Number.parseInt(next(), 10);
       if (!Number.isFinite(parsed) || parsed < 10_000) throw new Error('--blind-total-budget doit être >= 10000 ms');
-      blindTotalBudgetMs = Math.min(parsed, 540_000);
+      blindTotalBudgetMs = Math.min(parsed, 600_000);
     } else if (arg === '--help' || arg === '-h') {
       console.log(
         'Usage: npm run bench -- [--runs 1..5] [--targets dir] [--out file] [--timeout ms] [--gdb-timeout ms]',
@@ -439,6 +457,19 @@ interface BlindFuzzOutcome {
   firstCrash: { lowerMs: number; upperMs: number; sliceExecutions: number } | null;
 }
 
+interface PatchDiffOutcome {
+  fixedSource: string;
+  fixedCompiled: boolean;
+  fixedCompileError: string | null;
+  replayExecutions: number;
+  replayExpected: number;
+  replayComplete: boolean;
+  crashInFixed: boolean | null;
+  /** true = le correctif empêche le crash ; false = il ne discrimine pas ; null = non concluant. */
+  discriminates: boolean | null;
+  note: string;
+}
+
 interface BlindTargetRecord {
   name: string;
   dir: string;
@@ -446,11 +477,14 @@ interface BlindTargetRecord {
   compiled: boolean;
   compileMs: number;
   compileError: string | null;
+  compileSource: string;
+  compileFlags: string[];
   seeds: number;
   staticSource: EngineOutcome | null;
   staticBinary: EngineOutcome | null;
   staticFlagged: boolean;
   fuzz: BlindFuzzOutcome | null;
+  patchDiff: PatchDiffOutcome | null;
   found: FoundStatus;
   crashObserved: boolean;
   crashConfirmed: boolean;
@@ -584,6 +618,104 @@ function engineCellShort(outcome: EngineOutcome | null): string {
   return outcome.detected ? 'oui' : 'non';
 }
 
+const DEFAULT_COMPILE_FLAGS = ['-O0', '-g', '-std=gnu11'];
+
+function resolveCompileTarget(
+  expected: ExpectedFile,
+  dir: string,
+): { sourcePath: string; sourceLabel: string; flags: string[] } {
+  const spec = expected.compile;
+  const sourceLabel = typeof spec?.source === 'string' && spec.source.trim() ? spec.source : 'main.c';
+  const flags = Array.isArray(spec?.flags) && spec.flags.length > 0
+    ? spec.flags.map((flag) => String(flag))
+    : DEFAULT_COMPILE_FLAGS;
+  return { sourcePath: path.join(dir, sourceLabel), sourceLabel, flags };
+}
+
+async function compileTarget(sourcePath: string, flags: string[], outPath: string): Promise<void> {
+  await execFileAsync('gcc', [...flags, '-o', outPath, sourcePath], {
+    timeout: 15_000,
+    maxBuffer: 512 * 1024,
+  });
+}
+
+/**
+ * Rejeu patch-diff : la même séquence déterministe de mutations (même seed,
+ * même corpus) est rejouée sur la version corrigée jusqu'à la tranche où v1 a
+ * crashé. Si v2 ne crashe pas sur cette tranche complète, le correctif
+ * discrimine la découverte ; sinon le résultat est non concluant.
+ */
+async function runPatchDiffReplay(params: {
+  name: string;
+  dir: string;
+  expected: PatchDiffSpec;
+  benchTmp: string;
+  seeds: Buffer[];
+  sliceExecutions: number;
+  v1UpperMs: number;
+  deadline: number;
+}): Promise<PatchDiffOutcome> {
+  const fixedFlags = Array.isArray(params.expected.fixedFlags) && params.expected.fixedFlags.length > 0
+    ? params.expected.fixedFlags.map((flag) => String(flag))
+    : DEFAULT_COMPILE_FLAGS;
+  const fixedBinary = path.join(params.benchTmp, `${params.name}-fixed`);
+  const outcome: PatchDiffOutcome = {
+    fixedSource: params.expected.fixedSource,
+    fixedCompiled: false,
+    fixedCompileError: null,
+    replayExecutions: 0,
+    replayExpected: params.sliceExecutions,
+    replayComplete: false,
+    crashInFixed: null,
+    discriminates: null,
+    note: '',
+  };
+  const fixedSourcePath = path.join(params.dir, params.expected.fixedSource);
+  try {
+    await compileTarget(fixedSourcePath, fixedFlags, fixedBinary);
+    outcome.fixedCompiled = true;
+  } catch (err: unknown) {
+    const e = err as { stderr?: string; message?: string };
+    outcome.fixedCompileError = (e.stderr || e.message || String(err)).trim().slice(0, 400);
+    outcome.note = 'v2 non compilée : discrimination non vérifiable';
+    return outcome;
+  }
+
+  const remaining = params.deadline - performance.now();
+  const budget = Math.floor(Math.min(remaining, Math.max(3000, params.v1UpperMs * 2)));
+  if (budget < 500) {
+    outcome.note = 'budget global épuisé avant le rejeu v2';
+    return outcome;
+  }
+  try {
+    const report = await fuzzElfBinary({
+      binaryPath: fixedBinary,
+      mode: 'stdin',
+      budgetMs: budget,
+      maxExecutions: params.sliceExecutions,
+      perRunTimeoutMs: BLIND_PER_RUN_TIMEOUT_MS,
+      seed: BLIND_SEED,
+      extraSeeds: params.seeds,
+      captureBacktrace: false,
+    });
+    outcome.replayExecutions = report.totalExecutions;
+    outcome.replayComplete = report.totalExecutions >= params.sliceExecutions;
+    outcome.crashInFixed = report.uniqueCrashes.length > 0;
+    if (outcome.crashInFixed) {
+      outcome.discriminates = false;
+      outcome.note = 'v2 crashe aussi : le correctif ne discrimine pas';
+    } else if (outcome.replayComplete) {
+      outcome.discriminates = true;
+      outcome.note = 'v2 saine sur la même séquence : correctif discrimine';
+    } else {
+      outcome.note = `rejeu v2 incomplet (${report.totalExecutions}/${params.sliceExecutions}) : non concluant`;
+    }
+  } catch (err: unknown) {
+    outcome.note = `rejeu v2 en échec: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  return outcome;
+}
+
 async function runBlind(options: ParsedOptions): Promise<void> {
   const startedAt = performance.now();
   const deadline = startedAt + options.blindTotalBudgetMs;
@@ -640,7 +772,6 @@ async function runBlind(options: ParsedOptions): Promise<void> {
   try {
     for (const name of targetNames) {
       const dir = path.join(options.targetsDir, name);
-      const cFile = path.join(dir, 'main.c');
       const record: BlindTargetRecord = {
         name,
         dir: path.relative(ROOT, dir),
@@ -648,11 +779,14 @@ async function runBlind(options: ParsedOptions): Promise<void> {
         compiled: false,
         compileMs: 0,
         compileError: null,
+        compileSource: 'main.c',
+        compileFlags: [...DEFAULT_COMPILE_FLAGS],
         seeds: 0,
         staticSource: null,
         staticBinary: null,
         staticFlagged: false,
         fuzz: null,
+        patchDiff: null,
         found: 'non',
         crashObserved: false,
         crashConfirmed: false,
@@ -671,14 +805,14 @@ async function runBlind(options: ParsedOptions): Promise<void> {
         continue;
       }
 
+      const compileTargetSpec = resolveCompileTarget(record.expected, dir);
+      record.compileSource = compileTargetSpec.sourceLabel;
+      record.compileFlags = compileTargetSpec.flags;
       const binaryPath = path.join(benchTmp, name);
       const compileStart = performance.now();
       try {
-        await fs.access(cFile);
-        await execFileAsync('gcc', ['-O0', '-g', '-std=gnu11', '-o', binaryPath, cFile], {
-          timeout: 15_000,
-          maxBuffer: 512 * 1024,
-        });
+        await fs.access(compileTargetSpec.sourcePath);
+        await compileTarget(compileTargetSpec.sourcePath, compileTargetSpec.flags, binaryPath);
         record.compiled = true;
       } catch (err: unknown) {
         const e = err as { stderr?: string; message?: string };
@@ -689,7 +823,7 @@ async function runBlind(options: ParsedOptions): Promise<void> {
       if (!record.compiled) continue;
 
       // 1) Triage statique avant toute découverte dynamique.
-      record.staticSource = await runStaticSource(cFile, 0);
+      record.staticSource = await runStaticSource(compileTargetSpec.sourcePath, 0);
       record.staticBinary = await runStaticBinary(binaryPath, 0);
       record.staticFlagged = Boolean(record.staticSource?.detected || record.staticBinary?.detected);
 
@@ -739,6 +873,19 @@ async function runBlind(options: ParsedOptions): Promise<void> {
         const { lowerMs, upperMs, sliceExecutions } = record.fuzz.firstCrash;
         record.notes.push(`1er crash dans la tranche ${sliceExecutions} exécs, borne [${lowerMs}; ${upperMs}] ms`);
       }
+      if (record.expected.patchDiff && crashObserved && record.fuzz.firstCrash) {
+        record.patchDiff = await runPatchDiffReplay({
+          name,
+          dir,
+          expected: record.expected.patchDiff,
+          benchTmp,
+          seeds,
+          sliceExecutions: record.fuzz.firstCrash.sliceExecutions,
+          v1UpperMs: record.fuzz.firstCrash.upperMs,
+          deadline,
+        });
+        record.notes.push(`patch-diff : ${record.patchDiff.note}`);
+      }
       if (!expectedVulnerable && record.staticFlagged) {
         record.notes.push('piège : signal statique présent, aucun crash attendu');
       }
@@ -768,7 +915,16 @@ async function runBlind(options: ParsedOptions): Promise<void> {
     'Statique : SAST source (motifs mémoire/format) et imports binaires à risque. Un import comme memcpy sur la cible piège est un signal heuristique, pas un faux positif confirmé.',
   );
   addLimitation(
-    `Échantillon contrôlé de ${targets.length} petites cibles C : métriques non généralisables à des binaires réels.`,
+    `Échantillon contrôlé de ${targets.length} petites cibles C (${targets.filter((t) => t.expected.vulnerable).length} vulnérables, ${targets.filter((t) => !t.expected.vulnerable).length} saine(s)) : métriques non généralisables à des binaires réels.`,
+  );
+  addLimitation(
+    'Le taux de faux positifs porte sur les cibles saines uniquement (2 dans ce jeu) ; la discrimination patch-diff (v2 corrigée) est comptée séparément.',
+  );
+  addLimitation(
+    'Cible PE/installeur (ex. 3CXPhoneSystem20.exe) : non applicable au mode aveugle ELF (le runner ne fuzz que des binaires ELF Linux) ; voir les preuves pe_extract de docs/RAPPORT-LIMITES.md plutôt qu’une prétendue exécution.',
+  );
+  addLimitation(
+    'Aucun solveur symbolique ni exécution concolique : la découverte repose sur des mutations aléatoires déterministes, certaines classes (off-by-one silencieux, OOB read sans page non mappée) peuvent rester hors d’atteinte.',
   );
 
   const rows = targets.map((t) => [
@@ -819,6 +975,12 @@ async function runBlind(options: ParsedOptions): Promise<void> {
       falsePositiveRate: fpr,
       falsePositiveTargets: targets.filter((t) => t.falsePositive).map((t) => t.name),
       classification,
+      patchDiff: {
+        targets: targets.filter((t) => t.patchDiff).length,
+        discriminated: targets.filter((t) => t.patchDiff?.discriminates === true).map((t) => t.name),
+        inconclusive: targets.filter((t) => t.patchDiff && t.patchDiff.discriminates === null).map((t) => t.name),
+        notDiscriminated: targets.filter((t) => t.patchDiff?.discriminates === false).map((t) => t.name),
+      },
       timeToFirstCrash: {
         n: firstCrashUpperBounds.filter((v): v is number => typeof v === 'number').length,
         valuesUpperBoundMs: firstCrashUpperBounds,
@@ -844,6 +1006,14 @@ async function runBlind(options: ParsedOptions): Promise<void> {
   console.log(
     `Taux de faux positifs : ${formatMetric(fpr)} | cible piège : ${targets.filter((t) => !t.expected.vulnerable).map((t) => `${t.name}=${t.falsePositive ? 'FP' : 'aucun crash'}`).join(', ') || 'n/a'}`,
   );
+  if (report.aggregate.patchDiff.targets > 0) {
+    const pd = report.aggregate.patchDiff;
+    console.log(
+      `Patch-diff : ${pd.discriminated.length}/${pd.targets} correctif(s) discriminant(s)` +
+        `${pd.notDiscriminated.length > 0 ? ` | non discriminants : ${pd.notDiscriminated.join(', ')}` : ''}` +
+        `${pd.inconclusive.length > 0 ? ` | non concluants : ${pd.inconclusive.join(', ')}` : ''}`,
+    );
+  }
   console.log(
     `Temps médian jusqu’au premier crash (borne haute) : ${formatMetric(medianFirstCrashMs, 0)} ms (n=${report.aggregate.timeToFirstCrash.n})`,
   );

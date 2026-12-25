@@ -1,0 +1,10 @@
+{
+  "kind": "wine_pe",
+  "artifactId": "f044fee4-932c-4189-b08c-aa1413318d5a",
+  "fileName": "3CXPhoneSystem20.exe",
+  "timeoutMs": 180000,
+  "args": [
+    "/extract",
+    "C:\\ex"
+  ]
+}

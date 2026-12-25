@@ -169,7 +169,15 @@ export async function detectCapabilities() {
     versions.pwn_tools = `pwntools=${versions.pwntools}; ROPgadget=${versions.ROPgadget}; z3=${versions.z3}; gdb=${versions.gdb}`;
   }
   const aflProbe = await probeBinary('afl-fuzz', ['-h']);
-  if (aflProbe.ok || /afl-fuzz/i.test(aflProbe.version || '')) {
+  let aflAvailable = aflProbe.ok;
+  if (!aflAvailable) {
+    // `afl-fuzz -h` sort en code 1 : la sonde générique conclut à tort qu'il
+    // est absent. On vérifie donc sa présence réelle dans le PATH.
+    aflAvailable = await execFileAsync('which', ['afl-fuzz'], { timeout: 3500 })
+      .then((r) => Boolean(String(r.stdout || '').trim()))
+      .catch(() => false);
+  }
+  if (aflAvailable) {
     caps.push('aflpp');
     versions.aflpp = aflProbe.version || 'afl-fuzz';
   }

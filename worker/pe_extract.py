@@ -156,10 +156,12 @@ def authenticode_report(path, mm, cert, attempts):
 
 def try_decompress(snippet_supplier, make_decompressor, out_path, max_out):
     """Alimente le décompresseur par morceaux ; retourne (ok, n_out, head, err)."""
-    dec = make_decompressor()
     head = b""
     total = 0
     try:
+        # La création du décompresseur peut lever (LZMAError sur filtres/props
+        # invalides, ex. wrar561.exe) : elle doit être dans le try.
+        dec = make_decompressor()
         with open(out_path, "wb") as out:
             for chunk in snippet_supplier():
                 piece = dec.decompress(chunk, max_length=1024 * 1024)

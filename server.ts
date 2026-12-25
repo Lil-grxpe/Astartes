@@ -1291,6 +1291,10 @@ async function startServer() {
       artifactId?: string;
       timeoutMs?: unknown;
       args?: unknown;
+      durationSec?: unknown;
+      seed?: unknown;
+      fileInputArg?: unknown;
+      qemuMode?: unknown;
       manager?: string;
       packages?: unknown;
     };
@@ -1363,7 +1367,18 @@ async function startServer() {
       else if (kind === 'pe_extract') requiredCapabilities = ['pe_extract'];
       else if (kind === 'android_apk') requiredCapabilities = ['android_jvm'];
       else if (kind === 'kernel_analysis') requiredCapabilities = ['qemu_system'];
-      else if (kind === 'afl_fuzz') requiredCapabilities = ['aflpp'];
+      else if (kind === 'afl_fuzz') {
+        requiredCapabilities = ['aflpp'];
+        const durSec = Math.floor(Number(body.durationSec));
+        if (Number.isFinite(durSec) && durSec > 0) {
+          executionPayload.durationSec = Math.min(durSec, 300);
+        }
+        if (typeof body.seed === 'string' && body.seed) {
+          executionPayload.seed = body.seed.slice(0, 4096);
+        }
+        if (body.fileInputArg === true) executionPayload.fileInputArg = true;
+        if (body.qemuMode === true) executionPayload.qemuMode = true;
+      }
       else if (kind === 'pwn_analysis' || kind === 'heap_analysis' || kind === 'differential_test') {
         requiredCapabilities = ['pwn_tools'];
       } else if (kind === 'tool_install') {

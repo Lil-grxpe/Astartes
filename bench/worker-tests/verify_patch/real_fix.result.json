@@ -1,0 +1,32 @@
+{
+  "bugId": "CLI-APR",
+  "verified": true,
+  "beforePassed": 0,
+  "beforeFailed": 1,
+  "afterPassed": 2,
+  "afterFailed": 0,
+  "gate1CounterExampleFixed": true,
+  "gate2RegressionSuitePassed": true,
+  "gate3DifferentialFuzzPassed": true,
+  "differentialFuzzExecs": 0,
+  "differentialFuzzNewFailures": 0,
+  "afterCoverage": {
+    "tool": "gcc gcov",
+    "linePct": 100,
+    "branchPct": null,
+    "funcsPct": null,
+    "coveredLines": [
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "uncoveredLines": [],
+    "totalLines": 14
+  },
+  "rawOutput": "[JEDI_TEST] SC-01|PASS|0.1|entree longue: rc=-1 guard=127\n[JEDI_TEST] SC-02|PASS|0.1|entree nominale: rc=3 name=abc guard=127\n",
+  "durationMs": 798,
+  "patchedSourceCode": "#include <string.h>\n\nstruct name_box {\n    char name[8];\n    unsigned char guard;\n};\n\nint copy_name(struct name_box *box, const char *src) {\n    if (box == 0 || src == 0) return -1;\n    if (strlen(src) >= sizeof(box->name)) return -1;\n    strcpy(box->name, src);\n    return (int)strlen(box->name);\n}\n"
+}
+exit=0

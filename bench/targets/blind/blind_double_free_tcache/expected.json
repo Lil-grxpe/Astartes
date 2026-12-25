@@ -1,0 +1,4 @@
+{
+  "vulnerable": true,
+  "bugType": "double_free"
+}
