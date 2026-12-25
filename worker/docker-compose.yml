@@ -1,31 +1,31 @@
-# Configuration Système 2 en réseau hôte (`network_mode: host`).
+# Configuration Système 2 durcie par défaut :
+#   - Services internes Firecrawl (Redis, RabbitMQ, PostgreSQL, Playwright) :
+#     réseau pont dédié `firecrawl_net` (non exposés sur l'hôte).
+#   - Firecrawl API : exposée uniquement sur 127.0.0.1:3002.
+#   - Worker pwn/kernel : isolé sur le réseau interne `pwn_net` (internal: true, sans accès sortant).
+#   - Worker lourd standard : pont `firecrawl_net`.
 #
-# Contexte : sur cette machine, le Wi-Fi bloque le trafic transféré (TTL 1 côté routeur),
-# donc les conteneurs sur pont Docker n'ont aucun accès sortant. Tous les services
-# partagent la pile réseau de l'hôte avec des ports loopback dédiés :
-#   - Firecrawl API         : 127.0.0.1:3002 (attendu par .env Jedi)
-#   - Playwright service    : 127.0.0.1:3100 (3000 libéré pour le serveur Jedi)
-#   - Redis                 : 127.0.0.1:6379
-#   - RabbitMQ              : 127.0.0.1:5672 (+ management 15672)
-#   - PostgreSQL (NuQ)      : 127.0.0.1:5432
-#   - Workers Jedi          : aucun port publié, joignent 127.0.0.1:3000/3002
+# Les compromis propres à un hôte (ex. Wi-Fi bloquant le forwarding Docker, TTL 1)
+# vont dans un `docker-compose.override.yml` local ignoré par Git, jamais ici.
 
 services:
   jedi-heavy-worker:
     build:
       context: .
       dockerfile: Dockerfile
-      network: host
     container_name: jedi-heavy-worker
     init: true
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - firecrawl_net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      JEDI_CONTROL_URL: ${JEDI_CONTROL_URL:-http://127.0.0.1:3000}
+      JEDI_CONTROL_URL: ${JEDI_CONTROL_URL:-http://host.docker.internal:3000}
       JEDI_WORKER_ID: worker-jedi-heavy-docker
       JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-heavy-worker}"
       JEDI_WORKER_NAME: ${JEDI_WORKER_NAME:-jedi-heavy-worker-docker}
-      FIRECRAWL_API_URL: http://127.0.0.1:3002
+      FIRECRAWL_API_URL: http://firecrawl:3002
       GHIDRA_HOME: /opt/ghidra
       JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
       JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
@@ -51,19 +51,19 @@ services:
       - /tmp:rw,nosuid,nodev,exec,size=3g
 
   # Pwn / Kernel Worker lourd (profil `pwn`, démarrage explicite : --profile pwn)
-  # En réseau hôte comme le reste de la pile sur cette machine.
+  # Isolé sur le réseau interne `pwn_net` (aucune sortie Internet ni accès aux autres services).
   jedi-pwn-worker:
     profiles: ["pwn"]
     build:
       context: .
       dockerfile: Dockerfile.pwn
-      network: host
       args:
         GHIDRA_SHA256: "${GHIDRA_SHA256:-}"
     container_name: jedi-pwn-worker
     init: true
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - pwn_net
     environment:
       JEDI_CONTROL_URL: ${JEDI_CONTROL_URL:-http://127.0.0.1:3000}
       JEDI_WORKER_ID: worker-jedi-pwn-docker
@@ -106,24 +106,27 @@ services:
     container_name: jedi-firecrawl
     init: true
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - firecrawl_net
+    ports:
+      - "127.0.0.1:3002:3002"
     environment:
-      HOST: 127.0.0.1
+      HOST: 0.0.0.0
       PORT: 3002
       WORKER_PORT: 3005
       NUQ_WORKER_START_PORT: 3006
       ENV: local
-      REDIS_URL: redis://127.0.0.1:6379
-      REDIS_RATE_LIMIT_URL: redis://127.0.0.1:6379
-      PLAYWRIGHT_MICROSERVICE_URL: http://127.0.0.1:3100/scrape
+      REDIS_URL: redis://firecrawl-redis:6379
+      REDIS_RATE_LIMIT_URL: redis://firecrawl-redis:6379
+      PLAYWRIGHT_MICROSERVICE_URL: http://playwright-service:3100/scrape
       # Auth DB activée par défaut (fail-closed). Sur déploiement loopback sans Supabase, définir FIRECRAWL_USE_DB_AUTH=false.
       USE_DB_AUTHENTICATION: "${FIRECRAWL_USE_DB_AUTH:-true}"
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis pour demarrer firecrawl}"
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_HOST: nuq-postgres
       POSTGRES_PORT: "5432"
-      NUQ_RABBITMQ_URL: amqp://127.0.0.1:5672
+      NUQ_RABBITMQ_URL: amqp://rabbitmq:5672
       NUM_WORKERS_PER_QUEUE: "8"
       CRAWL_CONCURRENT_REQUESTS: "10"
       MAX_CONCURRENT_JOBS: "5"
@@ -151,7 +154,8 @@ services:
     container_name: jedi-firecrawl-playwright
     init: true
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - firecrawl_net
     environment:
       PORT: 3100
       MAX_CONCURRENT_PAGES: "10"
@@ -170,8 +174,9 @@ services:
     container_name: jedi-firecrawl-redis
     init: true
     restart: unless-stopped
-    network_mode: host
-    command: ["redis-server", "--bind", "127.0.0.1", "--port", "6379", "--protected-mode", "no"]
+    networks:
+      - firecrawl_net
+    command: ["redis-server", "--port", "6379", "--protected-mode", "no"]
     volumes:
       - firecrawl-redis-data:/data
     healthcheck:
@@ -192,7 +197,8 @@ services:
     container_name: jedi-firecrawl-rabbitmq
     init: true
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - firecrawl_net
     environment:
       RABBITMQ_NODENAME: ${RABBITMQ_NODENAME:-rabbit@localhost}
     volumes:
@@ -216,7 +222,8 @@ services:
     container_name: jedi-firecrawl-postgres
     init: true
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - firecrawl_net
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requis pour demarrer nuq-postgres}"
@@ -236,6 +243,13 @@ services:
     cpus: 0.5
     mem_limit: 1g
     pids_limit: 256
+
+networks:
+  firecrawl_net:
+    driver: bridge
+  pwn_net:
+    driver: bridge
+    internal: true
 
 volumes:
   firecrawl-redis-data:

@@ -60,7 +60,7 @@ Il peut également **créer ses propres sous-agents** en écrivant un fichier Ma
 - `server/` et `src/` — Moteurs d’analyse, sandbox isolé, base locale, fuzzing, comparaison de binaires, triage et pont Ghidra/pwn.
 - `server.ts` — API serveur locale optionnelle pour les workers Docker distants.
 - `cli/jedi.ts` — Outil en ligne de commande.
-- `worker/` — Conteneurs Docker pour les analyses lourdes (Ghidra, QEMU, Wine, AFL++, pwn). Sur cet hôte, `worker/docker-compose.yml` passe tous les services en `network_mode: host` (ports liés à `127.0.0.1`) car le forwarding des réseaux pont Docker est bloqué (TTL 1 côté routeur Wi-Fi).
+- `worker/` — Conteneurs Docker pour les analyses lourdes (Ghidra, QEMU, Wine, AFL++, pwn). Par défaut, `worker/docker-compose.yml` est neutre : pont `firecrawl_net`, API exposée sur `127.0.0.1:3002` et worker pwn isolé sur `pwn_net` interne. Sur cet hôte (Wi-Fi bloquant le trafic entre ponts Docker, TTL 1 côté routeur), le compromis `network_mode: host` vit uniquement dans les `docker-compose.override.yml` locaux ignorés par Git ; les scripts de lancement les chargent automatiquement s'ils existent.
 - `scripts/` — Scripts de démarrage, arrêt, diagnostic (`doctor.sh`), téléchargement du corpus et tests d’isolation.
 
 ## Réglages importants (`.env`)
@@ -85,20 +85,32 @@ Ne mets jamais tes vraies clés dans le dépôt. Copie `.env.example` vers `.env
 
 Jedi peut indexer les compétences du dépôt public `Anthropic-Cybersecurity-Skills` (818 skills,
 Apache-2.0) dans sa base SQLite FTS5 (`re_knowledge`, catégorie `cyber-skill`). **Aucune liste de
-skills n’est figée** : la sélection se fait par sous-domaine (`DEFAULT_CYBER_SKILL_SUBDOMAINS`
-dans `server/reKnowledgeBase.ts` : malware-analysis, digital-forensics, firmware, exploitation,
-fuzzing, conteneurs, mobile, cryptographie…), donc les mises à jour du dépôt sont reprises à
-chaque exécution. Les scripts fournis par les skills ne sont jamais exécutés par Jedi : ce sont des
-données de référence.
+skills n’est figée** : la sélection se fait par sous-domaine
+(`DEFAULT_CYBER_SKILL_SUBDOMAINS` dans `server/reKnowledgeBase.ts`), donc les mises à jour du
+dépôt sont reprises à chaque exécution. Par défaut, seuls les sous-domaines **purement RE** sont
+retenus : `malware-analysis`, `digital-forensics`, `hardware-firmware-security`,
+`firmware-analysis`, `firmware-security`, `offensive-security` (88 skills aujourd’hui, soit
+2 090 entrées FTS5). Les domaines périphériques (`red-teaming`, `penetration-testing`,
+`endpoint-security`, `container-security`, `supply-chain-security`, `cryptography`,
+`mobile-security`, `purple-team`…) sont exclus par défaut et restent importables à la demande
+via `--subdomains`. Les scripts fournis par les skills ne sont jamais exécutés par Jedi : ce sont
+des données de référence.
 
 ```bash
 ./scripts/import-cyber-skills.sh --list     # aperçu de la sélection (n’écrit rien)
 ./scripts/import-cyber-skills.sh            # clone/actualise le dépôt, importe et prune les entrées obsolètes
 ./scripts/import-cyber-skills.sh --all      # importe tous les sous-domaines
 ./scripts/import-cyber-skills.sh --subdomains malware-analysis,digital-forensics
+./scripts/import-cyber-skills.sh --no-bundles        # sans régénérer les bundles Markdown
 npm run cli -- re-kb --catalog --subdomain malware-analysis        # catalogue des skills indexés
 npm run cli -- re-kb "ghidra" --cat cyber-skill --subdomain malware-analysis  # recherche filtrée
+npm run cli -- re-kb --export-skills .jedi-store/cyber-skills/skills --bundle-dir .jedi-store/skill-bundles
 ```
+
+Le script régénère aussi des **bundles Markdown par sous-domaine** dans `.jedi-store/skill-bundles/`
+(`index.md` + `<sous-domaine>.md`) : un sous-agent à grand contexte (`jedi-skill-scout-deep`) peut
+lire un sous-domaine entier (~400 Ko) en quelques lectures disque, sans passer par le plafond de
+48 KiB des sorties MCP.
 
 Côté agent : `jedi_knowledge(action: "catalog")` (index complet, accessible dès le début, même en Passe A) et
 `jedi_knowledge(action: "search", category: "cyber-skill", tags: ["<sous-domaine>"], query: "…")`
@@ -108,6 +120,19 @@ pendant la Passe A (`trust_mapping`) afin d’éviter l’ancrage avant la carto
 Le clone local vit dans `.jedi-store/cyber-skills` (hors dépôt Git). Chaque entrée conserve
 sa provenance (`source = <url>@<commit court>:skills/<nom>/SKILL.md`), ses tags (sous-domaine,
 MITRE ATT&CK, NIST CSF) et sa licence.
+
+Un skill peut aussi fournir un **manifeste déclaratif optionnel** dans son frontmatter YAML :
+`required_capabilities`, `input_types`, `allowed_tools`, `success_oracle`, `known_failure_modes`.
+Ces champs sont exposés par le catalogue (`action: "catalog"`, CLI `re-kb --catalog`) sous les clés
+camelCase `requiredCapabilities`, `inputTypes`, `allowedTools`, `successOracle`,
+`knownFailureModes`, et omis (`undefined`) quand le skill ne les déclare pas. Ce sont des
+**métadonnées déclaratives fournies par le skill, jamais des instructions exécutées** : Jedi ne
+déclenche aucun outil ni aucune exécution sur leur base, elles ne sont pas indexées dans le corps
+FTS. `requiredCapabilities` est purement informatif : il indique des capacités worker/sandbox
+souhaitables (ex. `wine`, `ghidra`, `pwn_tools`, `pe_extract`) que l’agent doit croiser avec
+`jedi_health` pour vérifier ce qui est réellement disponible. Normalisation au parsing : listes
+tronquées à 24 éléments, 200 caractères maximum par élément (les scalaires sont acceptés et
+normalisés en tableau à un élément ; `successOracle` reste une chaîne courte).
 
 ## Commandes utiles
 

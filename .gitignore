@@ -8,3 +8,5 @@ coverage/
 !.env.example
 .jedi-store/
 artifacts/
+docker-compose.override.yml
+worker/docker-compose.override.yml

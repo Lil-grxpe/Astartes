@@ -45,7 +45,9 @@ Ou depuis la racine du dépôt :
    docker compose up -d --build
    ```
 
-> **Réseau & isolation** : les services internes Firecrawl (Redis, RabbitMQ, PostgreSQL, Playwright) et le worker standard tournent sur le réseau pont Docker dédié `firecrawl_net` (seule l’API Firecrawl est liée à `127.0.0.1:3002`). Le service `jedi-pwn-worker` reste isolé sur le réseau interne `pwn_net` (`internal: true`), en lecture seule, sans `seccomp=unconfined`.
+> **Réseau & isolation** : par défaut, les services internes Firecrawl (Redis, RabbitMQ, PostgreSQL, Playwright) et le worker standard tournent sur le réseau pont Docker dédié `firecrawl_net` (seule l’API Firecrawl est liée à `127.0.0.1:3002`). Le service `jedi-pwn-worker` reste isolé sur le réseau interne `pwn_net` (`internal: true`), en lecture seule, sans `seccomp=unconfined`.
+>
+> **Compromis local (hôte Wi-Fi, forwarding Docker bloqué)** : les `network_mode: host` et URLs loopback propres à cette machine vivent dans `worker/docker-compose.override.yml` (et `docker-compose.override.yml` à la racine), ignorés par Git. Les scripts (`scripts/jedi-up.sh`, `scripts/jedi-down.sh`, `install.sh`) chargent l’override worker automatiquement s’il est présent. Manuellement : `docker compose -f worker/docker-compose.yml -f worker/docker-compose.override.yml up -d` pour le mode local, ou `docker compose -f worker/docker-compose.yml up -d` seul pour forcer la base neutre (`-f` n’ajoute pas l’override automatiquement avec Compose v5 ; à la racine, `docker compose` sans `-f` découvre `docker-compose.override.yml`).
 >
 > **Outils à la demande (sans root)** : `jedi-heavy-worker` monte le volume persistant `jedi-worker-tools` dans `/home/jedi/tools` (`JEDI_ALLOW_WORKER_TOOL_INSTALL=1` par défaut, désactivable à `0`). Jedi peut y installer des outils espace utilisateur via `pip`, `npm`, `cargo` ou `go` (sans `apt` ni droits root) via la tâche `tool_install`. Les outils installés survivent aux redémarrages du conteneur.
 

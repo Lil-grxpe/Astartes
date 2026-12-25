@@ -16,7 +16,11 @@ fuser -k -TERM 3000/tcp 2>/dev/null || true
 
 echo "== Arrêt des conteneurs Docker =="
 if command -v docker >/dev/null 2>&1; then
-  docker compose -f "$REPO_DIR/worker/docker-compose.yml" down --remove-orphans
+  COMPOSE_FILES=(-f "$REPO_DIR/worker/docker-compose.yml")
+  if [[ -f "$REPO_DIR/worker/docker-compose.override.yml" ]]; then
+    COMPOSE_FILES+=(-f "$REPO_DIR/worker/docker-compose.override.yml")
+  fi
+  docker compose "${COMPOSE_FILES[@]}" down --remove-orphans
 else
   echo "docker absent : rien à arrêter" >&2
 fi

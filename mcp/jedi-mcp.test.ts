@@ -198,6 +198,24 @@ test('opencode: commands frontmatter is valid and points to agent jedi', async (
   }
 });
 
+test('opencode: agent frontmatter is valid and delegated skill agents stay read-only', async () => {
+  const agentDir = path.resolve('.opencode/agents');
+  const entries = (await fs.readdir(agentDir)).filter((f) => f.endsWith('.md'));
+  assert.ok(entries.length >= 3);
+  for (const name of entries) {
+    const raw = await fs.readFile(path.join(agentDir, name), 'utf8');
+    assert.match(raw, /^---\n[\s\S]*?description:\s*.+\n[\s\S]*?mode:\s*(primary|subagent)\n[\s\S]*?---/, `${name} frontmatter invalide`);
+  }
+  for (const name of ['jedi-skill-scout.md', 'jedi-skill-scout-deep.md', 'jedi-skill-confirmer.md']) {
+    const raw = await fs.readFile(path.join(agentDir, name), 'utf8');
+    assert.match(raw, /mode:\s*subagent/, `${name} doit être un sous-agent`);
+    assert.match(raw, /action:\s*shell\n\s*resource:\s*"\*"\n\s*effect:\s*deny/, `${name} ne doit pas avoir accès au shell`);
+    assert.match(raw, /action:\s*jedi_knowledge\n\s*resource:\s*"\*"\n\s*effect:\s*allow/, `${name} doit pouvoir interroger la KB`);
+    assert.match(raw, /action:\s*jedi_run_binary\n\s*resource:\s*"\*"\n\s*effect:\s*deny/, `${name} ne doit pas exécuter de binaire`);
+    assert.doesNotMatch(raw, /action:\s*shell\n\s*resource:\s*"\*"\n\s*effect:\s*allow/, `${name} ne doit jamais autoriser le shell`);
+  }
+});
+
 test('security: remote endpoint guard allows loopback and blocks external/metadata targets by default', async () => {
   await assertRemoteEndpointAllowed('127.0.0.1:9000', {});
   await assertRemoteEndpointAllowed('tcp://127.0.0.1:9000', {});

@@ -138,6 +138,7 @@ COMMANDES:
   protect-info <binaire>                  [M6 LÉGER] Détection statique lecture seule (packers/VM, anti-debug, licence, crypto faible)
   re-kb [query] [--import file.md|--import-dir dir|--import-url url|--import-urls manifest.txt]
                                           [--import-skills dir | --import-skills repo/skills]
+                                          [--export-skills dir [--bundle-dir dir]]
                                           [--subdomains a,b,c] [--all] [--match regex] [--list]
                                           [--source-prefix prefix] [--prune]
                                           [--catalog] [--subdomain s]
@@ -1017,14 +1018,27 @@ async function main(): Promise<void> {
       }
       return;
     }
+    const subdomains =
+      typeof flags.subdomains === 'string'
+        ? flags.subdomains
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined;
+    if (typeof flags['export-skills'] === 'string') {
+      const res = kb.exportCyberSkillBundles(flags['export-skills'], {
+        subdomains,
+        all: Boolean(flags.all),
+        outDir:
+          typeof flags['bundle-dir'] === 'string'
+            ? flags['bundle-dir']
+            : path.join(process.cwd(), '.jedi-store', 'skill-bundles'),
+        sourcePrefix: typeof flags['source-prefix'] === 'string' ? flags['source-prefix'] : undefined,
+      });
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
     if (typeof flags['import-skills'] === 'string') {
-      const subdomains =
-        typeof flags.subdomains === 'string'
-          ? flags.subdomains
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean)
-          : undefined;
       const res = kb.importCyberSkills(flags['import-skills'], {
         subdomains,
         all: Boolean(flags.all),

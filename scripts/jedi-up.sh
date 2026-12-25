@@ -17,7 +17,11 @@ if command -v docker >/dev/null 2>&1; then
     COMPOSE_ARGS+=(--profile pwn)
     echo "Profil pwn activé (JEDI_PWN_NATIVE_EXEC=true dans .env)"
   fi
-  docker compose -f "$REPO_DIR/worker/docker-compose.yml" "${COMPOSE_ARGS[@]}" up -d
+  COMPOSE_FILES=(-f "$REPO_DIR/worker/docker-compose.yml")
+  if [[ -f "$REPO_DIR/worker/docker-compose.override.yml" ]]; then
+    COMPOSE_FILES+=(-f "$REPO_DIR/worker/docker-compose.override.yml")
+  fi
+  docker compose "${COMPOSE_FILES[@]}" "${COMPOSE_ARGS[@]}" up -d
 else
   echo "docker absent : conteneurs ignorés" >&2
 fi

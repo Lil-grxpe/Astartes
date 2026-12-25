@@ -13,6 +13,8 @@
 #   ./scripts/import-cyber-skills.sh --all           # tous les skills du dépôt
 #   ./scripts/import-cyber-skills.sh --subdomains malware-analysis,digital-forensics
 #   ./scripts/import-cyber-skills.sh --match "ghidra|frida"
+#   ./scripts/import-cyber-skills.sh --no-bundles    # ne régénère pas les bundles Markdown
+#   ./scripts/import-cyber-skills.sh --bundle-dir /chemin  # dossier des bundles (défaut .jedi-store/skill-bundles)
 #
 # Variables :
 #   JEDI_CYBER_SKILLS_REPO  URL du dépôt (défaut : https://github.com/Lil-grxpe/Anthropic-Cybersecurity-Skills.git)
@@ -63,9 +65,40 @@ if [[ ! -d "$DEST_DIR/skills" ]]; then
   exit 1
 fi
 
+# Séparation : options propres au script vs options transmises à l'import.
+WITH_BUNDLES=1
+BUNDLE_DIR="${JEDI_CYBER_SKILL_BUNDLE_DIR:-$ROOT_DIR/.jedi-store/skill-bundles}"
+IMPORT_ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-bundles) WITH_BUNDLES=0; shift ;;
+    --bundle-dir) BUNDLE_DIR="${2:?--bundle-dir exige un chemin}"; shift 2 ;;
+    *) IMPORT_ARGS+=("$1"); shift ;;
+  esac
+done
+
 cd "$ROOT_DIR"
 npm run cli -- re-kb \
   --import-skills "$DEST_DIR/skills" \
   --source-prefix "${SOURCE_URL}@${SHORT_COMMIT}" \
-  "$@" \
+  "${IMPORT_ARGS[@]}" \
   --prune
+
+# Bundles Markdown par sous-domaine pour le scout grand contexte
+# (jedi-skill-scout-deep). Aucun import si --list (mode aperçu).
+if [[ "$WITH_BUNDLES" -eq 1 && ! " ${IMPORT_ARGS[*]} " =~ " --list " ]]; then
+  BUNDLE_SELECT=()
+  for ((i = 0; i < ${#IMPORT_ARGS[@]}; i++)); do
+    if [[ "${IMPORT_ARGS[i]}" == "--subdomains" && $((i + 1)) -lt ${#IMPORT_ARGS[@]} ]]; then
+      BUNDLE_SELECT+=(--subdomains "${IMPORT_ARGS[i + 1]}")
+    elif [[ "${IMPORT_ARGS[i]}" == "--all" ]]; then
+      BUNDLE_SELECT+=(--all)
+    fi
+  done
+  echo "[cyber-skills] Génération des bundles Markdown dans $BUNDLE_DIR"
+  npm run cli -- re-kb \
+    --export-skills "$DEST_DIR/skills" \
+    --bundle-dir "$BUNDLE_DIR" \
+    --source-prefix "${SOURCE_URL}@${SHORT_COMMIT}" \
+    "${BUNDLE_SELECT[@]}"
+fi

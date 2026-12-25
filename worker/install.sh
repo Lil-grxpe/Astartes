@@ -174,6 +174,9 @@ if [[ "$WITH_PWN" -eq 1 && -z "$GHIDRA_SHA256" ]]; then
 fi
 
 COMPOSE_ARGS=(-f "$WORKER_DIR/docker-compose.yml" --env-file "$WORKER_DIR/.env")
+if [[ -f "$WORKER_DIR/docker-compose.override.yml" ]]; then
+  COMPOSE_ARGS+=(-f "$WORKER_DIR/docker-compose.override.yml")
+fi
 if [[ "$WITH_PWN" -eq 1 ]]; then
   COMPOSE_ARGS+=(--profile pwn)
 fi

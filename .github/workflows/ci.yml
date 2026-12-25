@@ -25,6 +25,9 @@ jobs:
       - name: TypeScript typecheck
         run: npm run lint
 
+      - name: Check generated reference
+        run: npm run reference:check
+
       - name: Run tests
         run: npm test
 

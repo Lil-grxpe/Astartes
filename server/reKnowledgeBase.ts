@@ -74,12 +74,14 @@ export interface ReUrlManifestImportResult {
 }
 
 /**
- * Sous-domaines du dépôt « Anthropic-Cybersecurity-Skills » jugés utiles pour
- * Jedi (audit sécurité, RE binaire, malware, forensics, exploitation, fuzz,
- * firmware, mobile, conteneurs). Liste de *critères* volontairement dynamique :
- * on n'épingle aucun nom de skill, les nouveaux skills des sous-domaines
- * retenus sont donc pris automatiquement au prochain import.
- * Surchargeable via `--subdomains a,b,c` ou `--all`.
+ * Sous-domaines du dépôt « Anthropic-Cybersecurity-Skills » retenus par défaut :
+ * uniquement ceux qui relèvent du RE pur (analyse de binaires, malware,
+ * forensics d'artefacts, firmware, exploitation binaire). Les domaines
+ * périphériques (red-teaming, pentest, endpoint, conteneurs, supply chain,
+ * cryptographie, mobile, purple-team) sont volontairement exclus par défaut et
+ * restent importables à la demande via `--subdomains`.
+ * Liste de *critères* dynamique : aucun nom de skill n'est épinglé, les
+ * nouveaux skills des sous-domaines retenus sont pris au prochain import.
  */
 export const DEFAULT_CYBER_SKILL_SUBDOMAINS: readonly string[] = [
   'malware-analysis',
@@ -88,16 +90,6 @@ export const DEFAULT_CYBER_SKILL_SUBDOMAINS: readonly string[] = [
   'firmware-analysis',
   'firmware-security',
   'offensive-security',
-  'application-security',
-  'red-teaming',
-  'red-team',
-  'penetration-testing',
-  'endpoint-security',
-  'container-security',
-  'supply-chain-security',
-  'cryptography',
-  'mobile-security',
-  'purple-team',
 ];
 
 export const CYBER_SKILLS_DEFAULT_REPO =
@@ -112,6 +104,12 @@ export interface CyberSkillFrontmatter {
   nistCsf: string[];
   license: string;
   version: string;
+  /** Manifeste déclaratif optionnel (jamais exécuté par Jedi). */
+  requiredCapabilities?: string[];
+  inputTypes?: string[];
+  allowedTools?: string[];
+  successOracle?: string;
+  knownFailureModes?: string[];
 }
 
 export interface CyberSkillImportOptions {
@@ -153,6 +151,12 @@ export interface CyberSkillCatalogItem {
   tags: string[];
   entries: number;
   source: string;
+  /** Champs optionnels du manifeste déclaratif, exposés seulement s'ils sont fournis. */
+  requiredCapabilities?: string[];
+  inputTypes?: string[];
+  allowedTools?: string[];
+  successOracle?: string;
+  knownFailureModes?: string[];
 }
 
 export interface CyberSkillCatalogResult {
@@ -162,6 +166,49 @@ export interface CyberSkillCatalogResult {
   skills: CyberSkillCatalogItem[];
   truncated: boolean;
   note: string;
+}
+
+export interface CyberSkillBundleExportOptions {
+  /** Sous-domaines à exporter (défaut : DEFAULT_CYBER_SKILL_SUBDOMAINS). */
+  subdomains?: string[];
+  /** Exporter tous les sous-domaines. */
+  all?: boolean;
+  /** Dossier de sortie des bundles (un fichier Markdown par sous-domaine + index.md). */
+  outDir: string;
+  /** Préfixe de provenance, ex. "<url>@<commit>". */
+  sourcePrefix?: string;
+}
+
+export interface CyberSkillBundleExportResult {
+  outDir: string;
+  sourcePrefix: string;
+  totalSkills: number;
+  bundles: Array<{ subdomain: string; file: string; skills: number; bytes: number }>;
+  indexFile: string;
+  unparsed: string[];
+}
+
+/**
+ * Résout le dossier racine des skills : le dossier donné s'il contient des
+ * `<skill>/SKILL.md`, sinon son sous-dossier `skills/`.
+ */
+function resolveSkillsRoot(dir: string): string {
+  const resolved = path.resolve(dir);
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`Dossier de skills introuvable : ${resolved}`);
+  }
+  const hasSkillChild = (candidate: string): boolean => {
+    try {
+      return fs
+        .readdirSync(candidate, { withFileTypes: true })
+        .some((e) => e.isDirectory() && fs.existsSync(path.join(candidate, e.name, 'SKILL.md')));
+    } catch {
+      return false;
+    }
+  };
+  const nested = path.join(resolved, 'skills');
+  if (!hasSkillChild(resolved) && fs.existsSync(nested) && hasSkillChild(nested)) return nested;
+  return resolved;
 }
 
 function stripWrappingQuotes(value: string): string {
@@ -261,19 +308,92 @@ export function parseCyberSkillDocument(raw: string): {
   const fields = parseSkillFrontmatter(fmText);
   const str = (key: string): string => (typeof fields[key] === 'string' ? (fields[key] as string) : '');
   const arr = (key: string): string[] => (Array.isArray(fields[key]) ? (fields[key] as string[]) : []);
-  return {
-    frontmatter: {
-      name: str('name'),
-      description: str('description'),
-      subdomain: str('subdomain').toLowerCase(),
-      tags: arr('tags'),
-      mitreAttack: arr('mitre_attack'),
-      nistCsf: arr('nist_csf'),
-      license: str('license'),
-      version: str('version'),
-    },
-    body: body.trim(),
+  const frontmatter: CyberSkillFrontmatter = {
+    name: str('name'),
+    description: str('description'),
+    subdomain: str('subdomain').toLowerCase(),
+    tags: arr('tags'),
+    mitreAttack: arr('mitre_attack'),
+    nistCsf: arr('nist_csf'),
+    license: str('license'),
+    version: str('version'),
   };
+  const requiredCapabilities = normalizeSkillTextList(fields.required_capabilities);
+  if (requiredCapabilities) frontmatter.requiredCapabilities = requiredCapabilities;
+  const inputTypes = normalizeSkillTextList(fields.input_types);
+  if (inputTypes) frontmatter.inputTypes = inputTypes;
+  const allowedTools = normalizeSkillTextList(fields.allowed_tools);
+  if (allowedTools) frontmatter.allowedTools = allowedTools;
+  const successOracle = normalizeSkillText(fields.success_oracle);
+  if (successOracle) frontmatter.successOracle = successOracle;
+  const knownFailureModes = normalizeSkillTextList(fields.known_failure_modes);
+  if (knownFailureModes) frontmatter.knownFailureModes = knownFailureModes;
+  return { frontmatter, body: body.trim() };
+}
+
+const CYBER_SKILL_MAX_LIST_ITEMS = 24;
+const CYBER_SKILL_MAX_ITEM_CHARS = 200;
+
+function normalizeSkillTextList(value: string | string[] | undefined): string[] | undefined {
+  if (value === undefined) return undefined;
+  const items = (Array.isArray(value) ? value : [value])
+    .map((item) => String(item).replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, CYBER_SKILL_MAX_LIST_ITEMS)
+    .map((item) => item.slice(0, CYBER_SKILL_MAX_ITEM_CHARS).trim())
+    .filter(Boolean);
+  return items.length > 0 ? items : undefined;
+}
+
+function normalizeSkillText(value: string | string[] | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const text = (Array.isArray(value) ? value.join(' ') : value).replace(/\s+/g, ' ').trim();
+  if (!text) return undefined;
+  return text.slice(0, CYBER_SKILL_MAX_ITEM_CHARS).trim();
+}
+
+type CyberSkillManifestFields = Pick<
+  CyberSkillCatalogItem,
+  'requiredCapabilities' | 'inputTypes' | 'allowedTools' | 'successOracle' | 'knownFailureModes'
+>;
+
+function extractCyberSkillManifest(fm: CyberSkillFrontmatter): CyberSkillManifestFields {
+  const manifest: CyberSkillManifestFields = {};
+  if (fm.requiredCapabilities?.length) manifest.requiredCapabilities = [...fm.requiredCapabilities];
+  if (fm.inputTypes?.length) manifest.inputTypes = [...fm.inputTypes];
+  if (fm.allowedTools?.length) manifest.allowedTools = [...fm.allowedTools];
+  if (fm.successOracle) manifest.successOracle = fm.successOracle;
+  if (fm.knownFailureModes?.length) manifest.knownFailureModes = [...fm.knownFailureModes];
+  return manifest;
+}
+
+function parseStoredCyberSkillManifest(raw: string): CyberSkillManifestFields {
+  let parsed: Record<string, unknown>;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    parsed = value as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+  const field = (key: string): string | string[] | undefined => {
+    const value = parsed[key];
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value) && value.every((v) => typeof v === 'string')) return value as string[];
+    return undefined;
+  };
+  const manifest: CyberSkillManifestFields = {};
+  const requiredCapabilities = normalizeSkillTextList(field('requiredCapabilities'));
+  if (requiredCapabilities) manifest.requiredCapabilities = requiredCapabilities;
+  const inputTypes = normalizeSkillTextList(field('inputTypes'));
+  if (inputTypes) manifest.inputTypes = inputTypes;
+  const allowedTools = normalizeSkillTextList(field('allowedTools'));
+  if (allowedTools) manifest.allowedTools = allowedTools;
+  const successOracle = normalizeSkillText(field('successOracle'));
+  if (successOracle) manifest.successOracle = successOracle;
+  const knownFailureModes = normalizeSkillTextList(field('knownFailureModes'));
+  if (knownFailureModes) manifest.knownFailureModes = knownFailureModes;
+  return manifest;
 }
 
 const CURATED_RE_KNOWLEDGE_SEED: Array<Omit<ReKnowledgeEntry, 'createdAt'>> = [
@@ -588,6 +708,10 @@ export class ReKnowledgeBase {
         source,
         body
       );
+      CREATE TABLE IF NOT EXISTS re_skill_manifests (
+        skill_id TEXT PRIMARY KEY,
+        manifest_json TEXT NOT NULL
+      );
     `);
     this.seedDefaultsIfEmpty();
   }
@@ -626,6 +750,19 @@ export class ReKnowledgeBase {
       body: entry.body,
       createdAt,
     };
+  }
+
+  private writeCyberSkillManifest(skillId: string, manifest: CyberSkillManifestFields): void {
+    if (Object.keys(manifest).length === 0) {
+      this.db.prepare('DELETE FROM re_skill_manifests WHERE skill_id = ?').run(skillId);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO re_skill_manifests (skill_id, manifest_json) VALUES (?, ?)
+         ON CONFLICT(skill_id) DO UPDATE SET manifest_json = excluded.manifest_json`,
+      )
+      .run(skillId, JSON.stringify(manifest));
   }
 
   search(params: { query: string; tags?: string[]; category?: string; limit?: number }): ReKnowledgeHit[] {
@@ -735,6 +872,14 @@ export class ReKnowledgeBase {
       else groups.set(baseId, [row]);
     }
 
+    const manifestRows = this.db
+      .prepare('SELECT skill_id, manifest_json FROM re_skill_manifests')
+      .all() as Array<{ skill_id: string; manifest_json: string }>;
+    const manifests = new Map<string, CyberSkillManifestFields>();
+    for (const row of manifestRows) {
+      manifests.set(row.skill_id, parseStoredCyberSkillManifest(row.manifest_json));
+    }
+
     const items: CyberSkillCatalogItem[] = [];
     for (const [baseId, group] of groups.entries()) {
       const first = group[0];
@@ -756,14 +901,17 @@ export class ReKnowledgeBase {
       const descMatch = firstBody.match(/^Quand l’utiliser\s*:\s*([\s\S]*?)(?:\n\n|$)/);
       let description = (descMatch ? descMatch[1] : firstBody.split('\n')[0] || '').replace(/\s+/g, ' ').trim();
       if (description.length > 160) description = `${description.slice(0, 157)}…`;
-      items.push({
+      const item: CyberSkillCatalogItem = {
         name,
         subdomain,
         description,
         tags: tags.filter((t) => !metaTags.has(t.toLowerCase())),
         entries: group.length,
         source: first.source,
-      });
+      };
+      const manifest = manifests.get(baseId);
+      if (manifest) Object.assign(item, manifest);
+      items.push(item);
     }
 
     const subdomains = Array.from(
@@ -1034,24 +1182,7 @@ export class ReKnowledgeBase {
    * "cyber-skill") : leurs scripts ne sont jamais exécutés par Jedi.
    */
   importCyberSkills(skillsDir: string, opts: CyberSkillImportOptions = {}): CyberSkillImportResult {
-    const resolvedDir = path.resolve(skillsDir);
-    if (!fs.existsSync(resolvedDir)) {
-      throw new Error(`Dossier de skills introuvable : ${resolvedDir}`);
-    }
-    const hasSkillChild = (dir: string): boolean => {
-      try {
-        return fs
-          .readdirSync(dir, { withFileTypes: true })
-          .some((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'SKILL.md')));
-      } catch {
-        return false;
-      }
-    };
-    let root = resolvedDir;
-    const nestedSkills = path.join(resolvedDir, 'skills');
-    if (!hasSkillChild(root) && fs.existsSync(nestedSkills) && hasSkillChild(nestedSkills)) {
-      root = nestedSkills;
-    }
+    const root = resolveSkillsRoot(skillsDir);
 
     const selectedSubdomains = (
       opts.subdomains && opts.subdomains.length > 0 ? opts.subdomains : DEFAULT_CYBER_SKILL_SUBDOMAINS
@@ -1143,6 +1274,7 @@ export class ReKnowledgeBase {
     }
 
     const importedIds = new Set<string>();
+    const importedSkillIds = new Set<string>();
     const skills: Array<{ name: string; subdomain: string; entries: number }> = [];
     let totalEntries = 0;
 
@@ -1155,6 +1287,7 @@ export class ReKnowledgeBase {
       const fm = doc.frontmatter;
       const name = fm.name;
       const idBase = `skill-${slugify(name)}`;
+      importedSkillIds.add(idBase);
       const tags = Array.from(
         new Set(
           [
@@ -1205,6 +1338,7 @@ export class ReKnowledgeBase {
         }
       }
       totalEntries += skillEntries;
+      this.writeCyberSkillManifest(idBase, extractCyberSkillManifest(fm));
       skills.push({ name, subdomain: fm.subdomain, entries: skillEntries });
     }
 
@@ -1217,6 +1351,14 @@ export class ReKnowledgeBase {
         this.db.prepare('DELETE FROM re_knowledge WHERE id = ?').run(row.id);
         this.db.prepare('DELETE FROM re_knowledge_fts WHERE id = ?').run(row.id);
         pruned++;
+      }
+      const manifestRows = this.db.prepare('SELECT skill_id FROM re_skill_manifests').all() as Array<{
+        skill_id: string;
+      }>;
+      for (const row of manifestRows) {
+        if (!importedSkillIds.has(row.skill_id)) {
+          this.db.prepare('DELETE FROM re_skill_manifests WHERE skill_id = ?').run(row.skill_id);
+        }
       }
     }
     this.db.exec('COMMIT');
@@ -1237,6 +1379,130 @@ export class ReKnowledgeBase {
       skills,
       unparsed,
     };
+  }
+
+  /**
+   * Exporte les skills en bundles Markdown, un fichier par sous-domaine plus un
+   * index. Objectif : un sous-agent à grand contexte peut lire un sous-domaine
+   * entier en quelques lectures disque (le plafond MCP de 48 KiB par sortie
+   * rend le passage par jedi_knowledge impraticable pour 400 Ko de texte).
+   */
+  exportCyberSkillBundles(
+    skillsDir: string,
+    opts: CyberSkillBundleExportOptions,
+  ): CyberSkillBundleExportResult {
+    const root = resolveSkillsRoot(skillsDir);
+    const outDir = path.resolve(opts.outDir);
+    fs.mkdirSync(outDir, { recursive: true });
+    const selectedSubdomains = (
+      opts.subdomains && opts.subdomains.length > 0 ? opts.subdomains : DEFAULT_CYBER_SKILL_SUBDOMAINS
+    )
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const subdomainSet = new Set(selectedSubdomains);
+    const sourcePrefix = (opts.sourcePrefix || 'anthropic-cybersecurity-skills').replace(/\/+$/, '');
+
+    const bySubdomain = new Map<string, Array<{ dirName: string; name: string; description: string; license: string; body: string }>>();
+    const unparsed: string[] = [];
+    for (const dirName of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()) {
+      const skillPath = path.join(root, dirName, 'SKILL.md');
+      if (!fs.existsSync(skillPath)) continue;
+      let raw = '';
+      try {
+        raw = fs.readFileSync(skillPath, 'utf8');
+      } catch {
+        unparsed.push(dirName);
+        continue;
+      }
+      const { frontmatter, body } = parseCyberSkillDocument(raw);
+      if (!frontmatter.name || body.length < 30) {
+        unparsed.push(dirName);
+        continue;
+      }
+      if (!opts.all && !subdomainSet.has(frontmatter.subdomain)) continue;
+      const sub = frontmatter.subdomain || 'unknown';
+      const list = bySubdomain.get(sub) ?? [];
+      list.push({
+        dirName,
+        name: frontmatter.name,
+        description: frontmatter.description,
+        license: frontmatter.license,
+        body,
+      });
+      bySubdomain.set(sub, list);
+    }
+
+    // Fichiers de bundles générés lors d'un export précédent : relus depuis
+    // l'ancien index.md pour pouvoir supprimer ceux qui ne sont plus exportés
+    // (sinon un sous-domaine retiré resterait lisible sur disque).
+    const previousBundleFiles = new Set<string>();
+    try {
+      const previousIndex = fs.readFileSync(path.join(outDir, 'index.md'), 'utf8');
+      for (const m of previousIndex.matchAll(/`([a-z0-9][a-z0-9._-]*\.md)`/gi)) {
+        if (m[1] !== 'index.md') previousBundleFiles.add(m[1]);
+      }
+    } catch {
+      // premier export
+    }
+
+    const bundles: CyberSkillBundleExportResult['bundles'] = [];
+    let totalSkills = 0;
+    for (const [subdomain, docs] of Array.from(bySubdomain.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+      docs.sort((a, b) => a.name.localeCompare(b.name));
+      const parts: string[] = [
+        `# Bundle de compétences cybersécurité — sous-domaine ${subdomain}`,
+        '',
+        `Source : ${sourcePrefix}`,
+        `Skills : ${docs.length}`,
+        '',
+        '> Données de référence uniquement : ne jamais exécuter les scripts cités hors du sandbox Jedi.',
+        '',
+      ];
+      for (const doc of docs) {
+        parts.push(
+          `=== skill: ${doc.name} | subdomain: ${subdomain} | license: ${doc.license || 'n/a'}`,
+          `source: ${sourcePrefix}:skills/${doc.dirName}/SKILL.md`,
+        );
+        if (doc.description) parts.push(`Quand l’utiliser : ${doc.description}`);
+        parts.push('', doc.body, '');
+      }
+      const content = parts.join('\n');
+      const file = path.join(outDir, `${subdomain}.md`);
+      fs.writeFileSync(file, content, 'utf8');
+      bundles.push({ subdomain, file, skills: docs.length, bytes: Buffer.byteLength(content, 'utf8') });
+      totalSkills += docs.length;
+    }
+
+    const indexLines = [
+      '# Index des bundles de compétences cybersécurité',
+      '',
+      `Source : ${sourcePrefix}`,
+      `Généré : ${new Date().toISOString()}`,
+      '',
+      '| Sous-domaine | Skills | Taille | Fichier |',
+      '|---|---|---|---|',
+      ...bundles.map(
+        (b) => `| ${b.subdomain} | ${b.skills} | ${(b.bytes / 1024).toFixed(0)} Ko | \`${path.basename(b.file)}\` |`,
+      ),
+      '',
+      'Choisissez le(s) bundle(s) du/des sous-domaine(s) pertinent(s) pour la tâche, puis lisez-les intégralement',
+      'par tranches (read offset/limit) avant de sélectionner les skills.',
+      '',
+    ];
+    const indexFile = path.join(outDir, 'index.md');
+    fs.writeFileSync(indexFile, indexLines.join('\n'), 'utf8');
+
+    const currentBundleFiles = new Set(bundles.map((b) => path.basename(b.file)));
+    for (const stale of previousBundleFiles) {
+      if (currentBundleFiles.has(stale)) continue;
+      try {
+        fs.rmSync(path.join(outDir, stale), { force: true });
+      } catch {
+        // nettoyage best-effort
+      }
+    }
+
+    return { outDir, sourcePrefix, totalSkills, bundles, indexFile, unparsed };
   }
 
   count(): number {

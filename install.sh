@@ -627,6 +627,9 @@ install_system2() {
   fi
 
   local compose_args=(-f "$worker_dir/docker-compose.yml" --env-file "$worker_dir/.env")
+  if [[ -f "$worker_dir/docker-compose.override.yml" ]]; then
+    compose_args+=(-f "$worker_dir/docker-compose.override.yml")
+  fi
   if [[ "$WITH_PWN" -eq 1 ]]; then
     compose_args+=(--profile pwn)
   fi

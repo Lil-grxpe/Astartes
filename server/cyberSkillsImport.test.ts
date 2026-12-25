@@ -86,6 +86,57 @@ subdomain: malware-analysis
 short
 `;
 
+const OVERLONG_CAPABILITY = `cap-${'x'.repeat(240)}`;
+
+const SKILL_WITH_MANIFEST = `---
+name: manifest-approved-ghidra-script
+description: Inspecter les imports PE sous Ghidra headless et vérifier les appels sensibles.
+domain: cybersecurity
+subdomain: malware-analysis
+tags:
+- ghidra
+- pe
+required_capabilities:
+- ${OVERLONG_CAPABILITY}
+${Array.from({ length: 29 }, (_, i) => `- capability-${i + 1}`).join('\n')}
+input_types: PE
+allowed_tools:
+- analyze_ghidra
+- triage_binary
+success_oracle: 'Une sortie réelle
+  OracleOnlyTokenUnique
+
+  confirme le hash du binaire.'
+known_failure_modes:
+- pdb absent
+- import inliné
+license: Apache-2.0
+---
+# Manifest Approved Ghidra Script
+
+## Overview
+
+Ce skill décrit une procédure de vérification des imports PE et de leurs appelants sous Ghidra headless.
+Marqueur de corps : ManifestBodyTokenUnique.
+`;
+
+const SKILL_WITHOUT_MANIFEST = `---
+name: plain-catalog-skill
+description: Triage malware simple sans manifeste déclaratif.
+domain: cybersecurity
+subdomain: malware-analysis
+tags:
+- triage
+license: Apache-2.0
+---
+# Plain Catalog Skill
+
+## Overview
+
+Ce skill de triage malware n'a aucun manifeste déclaratif et sert de témoin négatif pour le catalogue.
+Marqueur de corps : PlainBodyTokenUnique.
+`;
+
 async function makeFixture(): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-cyber-skills-'));
   for (const [name, content] of [
@@ -260,6 +311,159 @@ test('search filtre réellement par tags (ET, casse ignorée) et listCyberSkills
     await fs.rm(tmpDb, { recursive: true, force: true });
   }
 });
+
+test('champs manifeste optionnels : parsing borné, catalogue conditionnel et import FTS inchangé', async () => {
+  const parsed = parseCyberSkillDocument(SKILL_WITH_MANIFEST).frontmatter;
+  assert.equal(parsed.requiredCapabilities?.length, 24);
+  assert.equal(parsed.requiredCapabilities?.[0].length, 200);
+  assert.ok(parsed.requiredCapabilities?.[0].startsWith('cap-'));
+  assert.deepEqual(parsed.inputTypes, ['PE']); // scalaire normalisé en tableau
+  assert.deepEqual(parsed.allowedTools, ['analyze_ghidra', 'triage_binary']);
+  assert.equal(parsed.successOracle, 'Une sortie réelle OracleOnlyTokenUnique confirme le hash du binaire.');
+  assert.deepEqual(parsed.knownFailureModes, ['pdb absent', 'import inliné']);
+
+  const plainParsed = parseCyberSkillDocument(SKILL_WITHOUT_MANIFEST).frontmatter;
+  for (const key of [
+    'requiredCapabilities',
+    'inputTypes',
+    'allowedTools',
+    'successOracle',
+    'knownFailureModes',
+  ] as const) {
+    assert.equal(plainParsed[key], undefined);
+    assert.ok(!Object.hasOwn(plainParsed, key));
+  }
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-cyber-skills-manifest-'));
+  const tmpDb = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-cyber-kb-manifest-'));
+  const kb = new ReKnowledgeBase(path.join(tmpDb, 'kb.sqlite'));
+  try {
+    for (const [name, content] of [
+      ['manifest-approved-ghidra-script', SKILL_WITH_MANIFEST],
+      ['plain-catalog-skill', SKILL_WITHOUT_MANIFEST],
+    ]) {
+      const skillDir = path.join(dir, 'skills', name);
+      await fs.mkdir(skillDir, { recursive: true });
+      await fs.writeFile(path.join(skillDir, 'SKILL.md'), content, 'utf8');
+    }
+
+    const res = kb.importCyberSkills(dir, { all: true, sourcePrefix: 'repo@abc1234' });
+    assert.equal(res.selected, 2);
+    assert.ok(res.entries >= 2);
+
+    // L'import FTS continue de fonctionner sur le corps du document.
+    const bodyHits = kb.search({ query: 'ManifestBodyTokenUnique', category: 'cyber-skill', limit: 5 });
+    assert.ok(bodyHits.length >= 1);
+    assert.ok(bodyHits[0].id.startsWith('skill-manifest-approved-ghidra-script'));
+    assert.ok(!bodyHits.some((h) => h.body.includes('OracleOnlyTokenUnique')));
+    assert.ok(!bodyHits.some((h) => h.body.includes('required_capabilities')));
+    // Les métadonnées ne sont pas injectées dans le corps indexé.
+    const metadataHits = kb.search({ query: 'OracleOnlyTokenUnique', category: 'cyber-skill', limit: 5 });
+    assert.equal(metadataHits.length, 0);
+
+    const catalog = kb.listCyberSkills();
+    assert.equal(catalog.totalSkills, 2);
+    assert.deepEqual(
+      catalog.skills.map((s) => s.name),
+      ['manifest-approved-ghidra-script', 'plain-catalog-skill'],
+    );
+
+    const withManifest = catalog.skills.find((s) => s.name === 'manifest-approved-ghidra-script');
+    assert.ok(withManifest);
+    assert.deepEqual(withManifest.requiredCapabilities, parsed.requiredCapabilities);
+    assert.deepEqual(withManifest.inputTypes, ['PE']);
+    assert.deepEqual(withManifest.allowedTools, ['analyze_ghidra', 'triage_binary']);
+    assert.equal(withManifest.successOracle, parsed.successOracle);
+    assert.deepEqual(withManifest.knownFailureModes, ['pdb absent', 'import inliné']);
+    assert.equal(withManifest.requiredCapabilities?.length, 24);
+    assert.equal(withManifest.requiredCapabilities?.[0].length, 200);
+
+    const withoutManifest = catalog.skills.find((s) => s.name === 'plain-catalog-skill');
+    assert.ok(withoutManifest);
+    for (const key of [
+      'requiredCapabilities',
+      'inputTypes',
+      'allowedTools',
+      'successOracle',
+      'knownFailureModes',
+    ] as const) {
+      assert.equal(withoutManifest[key], undefined);
+      assert.ok(!Object.hasOwn(withoutManifest, key));
+    }
+    // Les champs existants du catalogue restent inchangés.
+    assert.equal(withoutManifest.subdomain, 'malware-analysis');
+    assert.ok(withoutManifest.entries >= 1);
+    assert.ok(withoutManifest.source.includes('repo@abc1234:skills/plain-catalog-skill/SKILL.md'));
+  } finally {
+    kb.close();
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(tmpDb, { recursive: true, force: true });
+  }
+});
+
+test('exportCyberSkillBundles écrit un bundle par sous-domaine + index, filtrable', async () => {
+  const dir = await makeFixture();
+  const outBase = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-skill-bundles-'));
+  const outDir = path.join(outBase, 'bundles');
+  try {
+    const res = kbExport(dir, { outDir, sourcePrefix: 'repo@abc1234' });
+    assert.equal(res.totalSkills, 2); // malware-analysis + digital-forensics par défaut
+    assert.deepEqual(res.bundles.map((b) => b.subdomain), ['digital-forensics', 'malware-analysis']);
+    assert.deepEqual(res.unparsed, ['broken-skill']);
+
+    const malwareFile = path.join(outDir, 'malware-analysis.md');
+    const malwareBundle = await fs.readFile(malwareFile, 'utf8');
+    assert.match(malwareBundle, /=== skill: testing-ghidra-symbol-resolution \| subdomain: malware-analysis \| license: Apache-2\.0/);
+    assert.match(malwareBundle, /source: repo@abc1234:skills\/testing-ghidra-symbol-resolution\/SKILL\.md/);
+    assert.match(malwareBundle, /Quand l’utiliser : Resolve Windows imports/);
+    assert.match(malwareBundle, /CreateNamedPipeW/);
+    assert.doesNotMatch(malwareBundle, /CloudTrail/);
+
+    const index = await fs.readFile(path.join(outDir, 'index.md'), 'utf8');
+    assert.match(index, /\| malware-analysis \| 1 \|/);
+    assert.match(index, /\| digital-forensics \| 1 \|/);
+    assert.doesNotMatch(index, /cloud-security/);
+
+    // --all inclut cloud-security
+    const all = kbExport(dir, { outDir: path.join(outBase, 'all'), all: true, sourcePrefix: 'repo@abc1234' });
+    assert.equal(all.totalSkills, 3);
+    assert.ok(all.bundles.some((b) => b.subdomain === 'cloud-security'));
+    const cloudBundle = await fs.readFile(path.join(outBase, 'all', 'cloud-security.md'), 'utf8');
+    assert.match(cloudBundle, /Athena/);
+
+    // Filtre explicite
+    const only = kbExport(dir, { outDir: path.join(outBase, 'only'), subdomains: ['digital-forensics'] });
+    assert.equal(only.totalSkills, 1);
+    assert.equal(only.bundles[0].subdomain, 'digital-forensics');
+
+    // Ré-export plus étroit : le bundle devenu hors sélection est supprimé.
+    const narrowedDir = path.join(outBase, 'narrowed');
+    kbExport(dir, { outDir: narrowedDir, sourcePrefix: 'repo@abc1234' });
+    assert.ok((await fs.stat(path.join(narrowedDir, 'digital-forensics.md'))) && true);
+    kbExport(dir, { outDir: narrowedDir, subdomains: ['malware-analysis'], sourcePrefix: 'repo@abc1234' });
+    await assert.rejects(fs.stat(path.join(narrowedDir, 'digital-forensics.md')), /ENOENT/);
+    assert.ok((await fs.stat(path.join(narrowedDir, 'malware-analysis.md'))).isFile());
+
+    // Dossier inexistant
+    assert.throws(() => kbExport('/tmp/does-not-exist-jedi-skills', { outDir }), /introuvable/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(outBase, { recursive: true, force: true });
+  }
+});
+
+function kbExport(
+  skillsDir: string,
+  opts: { outDir: string; subdomains?: string[]; all?: boolean; sourcePrefix?: string },
+) {
+  // DB temporaire dans le dossier parent de la sortie (nettoyé avec lui).
+  const kb = new ReKnowledgeBase(path.join(path.dirname(opts.outDir), 'kb-export.sqlite'));
+  try {
+    return kb.exportCyberSkillBundles(skillsDir, opts);
+  } finally {
+    kb.close();
+  }
+}
 
 test('importCyberSkills refuse un dossier inexistant ou une regex invalide', async () => {
   const tmpDb = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-cyber-kb-'));

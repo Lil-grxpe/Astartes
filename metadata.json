@@ -1,6 +1,6 @@
 {
-  "name": "SondeLab",
-  "description": "Outil adaptatif de tests unitaires ciblés en sandbox avec analyse de code par LLM, prise en compte des dépendances architecturales et génération de rapports de bugs détaillés.",
+  "name": "Jedi-OpenCode",
+  "description": "Harnais d'audit sécurité et de rétro-ingénierie pour agents IA (serveur MCP) : sandbox Linux isolé, workers Docker, base de connaissances locale et registre de preuves vérifiées.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }
