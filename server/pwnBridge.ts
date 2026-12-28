@@ -148,7 +148,7 @@ async function detectPwnTools(): Promise<PwnToolAvailability[]> {
     let detail: string | undefined;
     if (name === 'pwntools') {
       available = Boolean(pyAvail.pwn);
-      detail = available ? 'python3 import pwn' : 'pip install pwntools (worker Dockerfile.pwn)';
+      detail = available ? 'python3 import pwn' : 'pip install pwntools (worker Dockerfile.dynamic)';
     } else if (name === 'z3') {
       available = Boolean(pyAvail.z3);
       detail = available ? 'python3 import z3' : 'pip install z3-solver';
@@ -782,7 +782,7 @@ export async function runSolveConstraints(params: {
     return {
       ...res,
       kind,
-      stderr: `${res.stderr}\nOutil symbolique absent de cet hôte — exécutez via le conteneur pwn-worker (Dockerfile.pwn) ou installez z3-solver/angr.`.slice(0, 4000),
+      stderr: `${res.stderr}\nOutil symbolique absent de cet hôte — exécutez via le conteneur jedi-dynamic (Dockerfile.dynamic) ou installez z3-solver/angr.`.slice(0, 4000),
     };
   }
   return { ...res, kind };

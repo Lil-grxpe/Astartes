@@ -1877,7 +1877,7 @@ try {
           obfuscation.length > 0
             ? `Signaux d’obfuscation/packer : ${obfuscation.map((o) => o.category).join(' ; ')}`
             : 'Aucun signal d’obfuscation critique sur les sections.',
-          '[LIMITATION] Émulateur CPU maison retiré du noyau léger ; utiliser jedi-heavy-worker (Wine) pour l’exécution PE dynamique.',
+          '[LIMITATION] Émulateur CPU maison retiré du noyau léger ; utiliser jedi-dynamic (Wine) pour l’exécution PE dynamique.',
         ];
 
         toolsInstalled.push('file', 'peAnalyzer');

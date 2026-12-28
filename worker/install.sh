@@ -16,11 +16,9 @@ fi
 
 CONTROL_URL="http://host.docker.internal:3000"
 WORKER_TOKEN=""
-WORKER_NAME="jedi-heavy-worker-docker"
+WORKER_NAME="jedi-static-docker"
 AUTO_YES=0
 NO_START=0
-WITH_PWN=1
-WITH_PWN_EXPLICIT=0
 GHIDRA_SHA256=""
 
 usage() {
@@ -33,11 +31,9 @@ USAGE:
 OPTIONS:
   --control-url <url>     URL du serveur Web Jedi (Système 1)
   --worker-token <token>  Jeton d'appairage généré dans Jedi -> Arène -> Système 2
-  --worker-name <nom>     Nom affiché du nœud Worker (défaut: jedi-heavy-worker-docker)
-  --ghidra-sha256 <hash>  SHA-256 de l'archive Ghidra (requis pour construire le profil pwn)
-  --no-start              Construit l'image sans démarrer les conteneurs
-  --with-pwn              Construit aussi le Worker pwn/kernel (profil pwn, requiert GHIDRA_SHA256)
-  --no-pwn                Ignore le Worker pwn/kernel (image pwn non construite)
+  --worker-name <nom>     Nom affiché du nœud Worker (défaut: jedi-static-docker)
+  --ghidra-sha256 <hash>  SHA-256 optionnel de l'archive Ghidra (vérifié au build de jedi-static)
+  --no-start              Construit les images sans démarrer les conteneurs
   -y, --yes               Mode non-interactif
   -h, --help              Affiche cette aide
 EOF
@@ -67,15 +63,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-start)
       NO_START=1
-      shift
-      ;;
-    --with-pwn)
-      WITH_PWN=1
-      WITH_PWN_EXPLICIT=1
-      shift
-      ;;
-    --no-pwn)
-      WITH_PWN=0
       shift
       ;;
     -y|--yes)
@@ -164,21 +151,9 @@ if [[ -n "$GHIDRA_SHA256" ]]; then
   set_env_value "$WORKER_DIR/.env" "GHIDRA_SHA256" "$GHIDRA_SHA256"
 fi
 
-if [[ "$WITH_PWN" -eq 1 && -z "$GHIDRA_SHA256" ]]; then
-  if [[ "$WITH_PWN_EXPLICIT" -eq 1 ]]; then
-    echo "[ERR] --with-pwn exige GHIDRA_SHA256 (définissez GHIDRA_SHA256 dans worker/.env ou passez --ghidra-sha256 <hash>)." >&2
-    exit 1
-  fi
-  echo "[WARN] GHIDRA_SHA256 non défini : le worker pwn isolé est ignoré (ajoutez GHIDRA_SHA256 et relancez avec --with-pwn pour l'activer)." >&2
-  WITH_PWN=0
-fi
-
 COMPOSE_ARGS=(-f "$WORKER_DIR/docker-compose.yml" --env-file "$WORKER_DIR/.env")
 if [[ -f "$WORKER_DIR/docker-compose.override.yml" ]]; then
   COMPOSE_ARGS+=(-f "$WORKER_DIR/docker-compose.override.yml")
-fi
-if [[ "$WITH_PWN" -eq 1 ]]; then
-  COMPOSE_ARGS+=(--profile pwn)
 fi
 
 if [[ "$NO_START" -eq 1 ]]; then

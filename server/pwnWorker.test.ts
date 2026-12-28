@@ -108,7 +108,7 @@ test('recommandations Système 2 : QEMU multi-arch, pwn, heap et noyau', () => {
 });
 
 test('dispatch/claim/merge des tâches pwn_analysis, heap_analysis, kernel_analysis et qemu_exec', async () => {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-pwn-worker-jobs-'));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-dynamic-jobs-'));
   const store = new JediStore(tmpDir);
   try {
     const audit = store.saveAuditRun(

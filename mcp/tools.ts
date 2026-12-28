@@ -526,7 +526,7 @@ export function createJediMcpTools(ctx: {
         }
         if (!pwnMatrix.readyForPwn && missingPwnTools.length > 0) {
           recommendations.push(
-            `Outils natifs absents en local (${missingPwnTools.slice(0, 6).join(', ')}). Utilisez les conteneurs isolés (--profile pwn) ou installez-les.`,
+            `Outils natifs absents en local (${missingPwnTools.slice(0, 6).join(', ')}). Utilisez le conteneur isolé jedi-dynamic ou installez-les.`,
           );
         }
 
@@ -2757,7 +2757,7 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_worker',
       description:
-        'Délègue les analyses lourdes aux conteneurs Docker isolés (Ghidra, QEMU, Wine, APK, AFL++, pwn) ou installe des outils espace utilisateur (pip/npm/cargo/go) dans le volume persistant de jedi-heavy-worker via kind="tool_install", suit ou annule les tâches.',
+        'Délègue les analyses aux 2 conteneurs Docker isolés (jedi-static et jedi-dynamic) ou installe des outils espace utilisateur (pip/npm/cargo/go) dans le volume persistant du conteneur ciblé via kind="tool_install" et target="static"|"dynamic", suit ou annule les tâches.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -2769,8 +2769,9 @@ export function createJediMcpTools(ctx: {
           wineArgs: { type: 'array', items: { type: 'string' }, maxItems: 16, description: 'Arguments passés au PE sous wine_pe (aucun shell).' },
           kind: { type: 'string', enum: [...VALID_WORKER_KINDS], description: 'Type de tâche unique pour un dispatch direct.' },
           kinds: { type: 'array', items: { type: 'string', enum: [...VALID_WORKER_KINDS] }, description: 'Types de tâches à envoyer pour un audit existant.' },
+          target: { type: 'string', enum: ['static', 'dynamic'], description: 'Conteneur cible pour kind="tool_install" (jedi-static ou jedi-dynamic).' },
           manager: { type: 'string', enum: [...TOOL_INSTALL_MANAGERS], description: 'Gestionnaire espace utilisateur pour kind="tool_install" (pip, npm, cargo, go).' },
-          packages: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 15, description: 'Paquets à installer (1 à 15) dans le volume persistant de jedi-heavy-worker.' },
+          packages: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 15, description: 'Paquets à installer (1 à 15) dans le volume persistant du conteneur ciblé.' },
           targetFunction: { type: 'string' },
           arch: { type: 'string' },
           stagingUrl: { type: 'string' },
@@ -2793,6 +2794,7 @@ export function createJediMcpTools(ctx: {
             'wineArgs',
             'kind',
             'kinds',
+            'target',
             'manager',
             'packages',
             'targetFunction',
@@ -2973,13 +2975,15 @@ export function createJediMcpTools(ctx: {
             throw new McpInputError('Indiquez "auditId" ou un "kind" pour un envoi direct au worker.');
           }
           assertPwnNativeExecutionAllowed(kind);
-          let validatedInstall: { manager: string; packages: string[] } | undefined;
+          let validatedInstall: { manager: string; packages: string[]; target?: 'static' | 'dynamic' } | undefined;
           if (kind === 'tool_install') {
             try {
-              validatedInstall = validateToolInstallRequest(
+              const target = readOptionalEnum(args, 'target', ['static', 'dynamic'] as const);
+              const validated = validateToolInstallRequest(
                 readOptionalString(args, 'manager', 24),
                 readOptionalStringArray(args, 'packages', 15, 160),
               );
+              validatedInstall = { ...validated, target };
             } catch (err) {
               throw new McpInputError(err instanceof Error ? err.message : 'Demande tool_install invalide.');
             }
@@ -3028,6 +3032,7 @@ export function createJediMcpTools(ctx: {
               args: wineArgs,
               manager: validatedInstall?.manager,
               packages: validatedInstall?.packages,
+              target: validatedInstall?.target,
             },
           });
           return { ok: true, mode: 'remote', ...data };
@@ -3218,7 +3223,9 @@ export function createJediMcpTools(ctx: {
           requiredCapabilities = ['pwn_tools'];
         } else if (kind === 'tool_install') {
           let validated: { manager: 'pip' | 'npm' | 'cargo' | 'go'; packages: string[] };
+          let target: 'static' | 'dynamic' | undefined;
           try {
+            target = readOptionalEnum(args, 'target', ['static', 'dynamic'] as const);
             validated = validateToolInstallRequest(
               readOptionalString(args, 'manager', 24),
               readOptionalStringArray(args, 'packages', 15, 160),
@@ -3226,7 +3233,7 @@ export function createJediMcpTools(ctx: {
           } catch (err) {
             throw new McpInputError(err instanceof Error ? err.message : 'Demande tool_install invalide.');
           }
-          requiredCapabilities = ['tool_install'];
+          requiredCapabilities = target ? ['tool_install', target] : ['tool_install'];
           jobLanguage =
             validated.manager === 'pip'
               ? 'python'
@@ -3236,7 +3243,8 @@ export function createJediMcpTools(ctx: {
           executionPayload.language = jobLanguage;
           executionPayload.manager = validated.manager;
           executionPayload.packages = validated.packages;
-          payloadSummary = `tool_install · ${validated.manager}: ${validated.packages.join(', ')}`;
+          if (target) executionPayload.target = target;
+          payloadSummary = `tool_install${target ? ` [${target}]` : ''} · ${validated.manager}: ${validated.packages.join(', ')}`;
         }
         const validatedStagingUrl = validateStagingUrl(rawStagingUrl);
 

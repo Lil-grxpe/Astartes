@@ -50,10 +50,10 @@ jobs:
       - name: Run static isolation checks
         run: bash scripts/test-isolation.sh --static-only
 
-      - name: Validate Compose configuration (default & pwn profile)
+      - name: Validate Compose configuration
         run: |
           docker compose config --quiet
-          docker compose --profile pwn config --quiet
+          docker compose -f worker/docker-compose.yml config --quiet
 
       - name: Upload isolation report artifact
         if: always()

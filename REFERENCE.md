@@ -39,7 +39,7 @@
 | `jedi_symbolic_and_pwn` | Outils spécialisés groupés : sym_seed (aide Z3/angr légère), solve_constraints, inspect_heap, kernel_boot (QEMU-system, exige JEDI_PWN_NATIVE_EXEC=true), et pwntools (fail-closed sans unshare en local, allowlist en remote). |
 | `jedi_triage_binary` | Triage binaire ELF/PE (protections PIE/NX/canary/RELRO/seccomp, glibc/tcache/safe-linking, imports risqués, packers/anti-debug/crypto en lecture seule). Ne fait aucun bypass DRM ni crack. |
 | `jedi_triage_session` | Pilote la méthode de triage A/B/C (Confiance-d’abord par lots de 5, Bruit-d’abord, Impact-d’abord) : verrouillage séquentiel du RAG pendant la passe A étape 1, budget temps avec conseil de bascule, planification par score (plan), journalisation structurée, scan indépendant SAST/motifs, registre FP/FN et certificat borné de non-détection (close_clean : rien trouvé dans ces zones, avec ce budget). |
-| `jedi_worker` | Délègue les analyses lourdes aux conteneurs Docker isolés (Ghidra, QEMU, Wine, APK, AFL++, pwn) ou installe des outils espace utilisateur (pip/npm/cargo/go) dans le volume persistant de jedi-heavy-worker via kind="tool_install", suit ou annule les tâches. |
+| `jedi_worker` | Délègue les analyses aux 2 conteneurs Docker isolés (jedi-static et jedi-dynamic) ou installe des outils espace utilisateur (pip/npm/cargo/go) dans le volume persistant du conteneur ciblé via kind="tool_install" et target="static"\|"dynamic", suit ou annule les tâches. |
 | `jedi_xref_surface` | Cartographie la surface d’attaque par cross-references et atteignabilité source→sink (Ghidra ou fallback objdump/ELF). Supporte async=true. |
 
 ## Commandes CLI (33)

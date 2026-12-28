@@ -1,12 +1,15 @@
-# Jedi Pwn / Kernel Worker — image lourde dédiée (Système 2, profil compose `pwn`)
-# Fournit pwntools, ROPgadget/ropper, z3, angr, capstone/keystone/unicorn,
-# seccomp-tools, one_gadget, checksec, gdb + GEF, QEMU-user multi-arch et
-# QEMU-system + outils noyau (modinfo/kmod, busybox, cpio, headers).
+# Jedi-REA Dynamic Worker — analyse dynamique isolée (GDB+GEF, strace/ltrace/valgrind,
+# AFL++, QEMU-user/system, Wine32/64, pwntools, ROPgadget/ropper, z3, angr, seccomp-tools)
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Paquets additionnels optionnels au build (recommandé car le conteneur est isolé du réseau par défaut) :
+#   docker compose build --build-arg EXTRA_APT_PACKAGES="lsof tcpdump" --build-arg EXTRA_PIP_PACKAGES="ipython" jedi-dynamic
+ARG EXTRA_APT_PACKAGES=""
+ARG EXTRA_PIP_PACKAGES=""
+
+RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     wget \
@@ -19,6 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     gcc \
     g++ \
+    clang \
     gdb \
     gdbserver \
     strace \
@@ -31,9 +35,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     python3-dev \
     python3-venv \
-    openjdk-21-jdk \
     ruby \
     ruby-dev \
+    golang-go \
+    rustc \
+    cargo \
     libseccomp-dev \
     kmod \
     cpio \
@@ -49,16 +55,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qemu-system-arm \
     qemu-system-misc \
     afl++ \
-    clang \
+    wine \
+    wine32:i386 \
+    wine64 \
+    xvfb \
+    xauth \
     p7zip-full \
-    osslsigncode \
     yara \
+    && if [ -n "${EXTRA_APT_PACKAGES}" ]; then \
+         apt-get install -y --no-install-recommends ${EXTRA_APT_PACKAGES}; \
+       fi \
     && update-ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Outils RE bonus optionnels (radare2 / checksec) et runtime libFuzzer (clang)
+# Outils bonus optionnels (libFuzzer clang, checksec)
 RUN apt-get update && (apt-get install -y --no-install-recommends libclang-rt-dev || apt-get install -y --no-install-recommends libclang-rt-18-dev || true) \
-    && (apt-get install -y --no-install-recommends checksec radare2 || true) \
+    && (apt-get install -y --no-install-recommends checksec || true) \
     && rm -rf /var/lib/apt/lists/*
 
 # Node.js 22 (exécution du daemon worker)
@@ -66,21 +78,7 @@ RUN curl -fsSL --http1.1 --retry 5 --retry-all-errors https://deb.nodesource.com
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Ghidra Headless — vérification SHA-256 obligatoire si l’archive est téléchargée
-ENV GHIDRA_VERSION=11.3.1
-ENV GHIDRA_HOME=/opt/ghidra
-ARG GHIDRA_SHA256=""
-RUN if [ -z "$GHIDRA_SHA256" ]; then \
-      echo "ERREUR: --build-arg GHIDRA_SHA256=<sha256> est requis pour vérifier l'archive Ghidra." >&2; \
-      exit 1; \
-    fi \
-    && curl -fsSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_20250219.zip" -o /tmp/ghidra.zip \
-    && echo "${GHIDRA_SHA256}  /tmp/ghidra.zip" | sha256sum -c - \
-    && unzip -q /tmp/ghidra.zip -d /opt \
-    && mv /opt/ghidra_* /opt/ghidra \
-    && rm -f /tmp/ghidra.zip
-
-# Toolchain pwn Python avec versions épinglées (reproductibilité)
+# Toolchain dynamique/pwn Python avec versions épinglées (dans site-packages système, immuables)
 RUN pip3 install --no-cache-dir --break-system-packages \
     "pwntools==4.14.1" \
     "ROPGadget==7.6" \
@@ -93,7 +91,10 @@ RUN pip3 install --no-cache-dir --break-system-packages \
     "pyelftools==0.31" \
     "pycryptodome==3.21.0" \
     && (pip3 install --no-cache-dir --break-system-packages "checksec.py==0.7.5" || true) \
-    && (pip3 install --no-cache-dir --break-system-packages pwninit || true)
+    && (pip3 install --no-cache-dir --break-system-packages pwninit || true) \
+    && if [ -n "${EXTRA_PIP_PACKAGES}" ]; then \
+         pip3 install --no-cache-dir --break-system-packages ${EXTRA_PIP_PACKAGES}; \
+       fi
 
 # Outils Ruby (seccomp-tools, one_gadget)
 RUN gem install --no-document seccomp-tools one_gadget || true
@@ -113,13 +114,24 @@ COPY jedi-worker.mjs /opt/jedi-worker/jedi-worker.mjs
 COPY pe_extract.py /opt/jedi-worker/pe_extract.py
 COPY ghidra /opt/jedi-worker/ghidra
 
-RUN chown -R jedi:jedi /opt/jedi-worker \
-    && chmod 0750 /opt/jedi-worker \
-    && mkdir -p /tmp/jedi-worker-sessions \
-    && chown jedi:jedi /tmp/jedi-worker-sessions
+# Volume persistant pour outils additionnels (non-root) + dossier de session temporaire
+RUN mkdir -p /home/jedi/tools/bin /home/jedi/tools/python/bin /home/jedi/tools/npm/bin /home/jedi/tools/cargo/bin /home/jedi/tools/go /tmp/jedi-worker-sessions \
+    && chown -R jedi:jedi /opt/jedi-worker /home/jedi/tools /tmp/jedi-worker-sessions \
+    && chmod 0750 /opt/jedi-worker
 
-# Le worker pwn est réseau-isolé côté compose (internal: true, aucun port publié).
-ENV JEDI_QEMU_TIMEOUT_MS=15000
+# Le worker dynamique est réseau-isolé côté compose (internal: true, read_only: true, aucun port publié).
+ENV JEDI_WORKER_ROLE=dynamic \
+    JEDI_QEMU_TIMEOUT_MS=15000 \
+    JEDI_ALLOW_WORKER_TOOL_INSTALL=1 \
+    JEDI_TOOLS_DIR=/home/jedi/tools \
+    PIP_TARGET=/home/jedi/tools/python \
+    NPM_CONFIG_PREFIX=/home/jedi/tools/npm \
+    CARGO_HOME=/home/jedi/tools/cargo \
+    GOPATH=/home/jedi/tools/go \
+    GOBIN=/home/jedi/tools/bin \
+    PYTHONPATH=/home/jedi/tools/python \
+    PATH="/home/jedi/tools/bin:/home/jedi/tools/python/bin:/home/jedi/tools/npm/bin:/home/jedi/tools/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD pgrep -f jedi-worker.mjs >/dev/null || exit 1
 

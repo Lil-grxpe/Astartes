@@ -1,10 +1,14 @@
-# Jedi-REA Heavy Worker — optional profile (`--profile heavy`)
-# Adds OpenJDK 21, Ghidra Headless, JADX, apktool, Wine32/64, QEMU-user, Go, Rust.
+# Jedi-REA Static Worker — analyse statique (Ghidra, JADX, apktool, binutils, yara, PE extract)
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-install-recommends \
+# Paquets système additionnels optionnels au build :
+#   docker compose build --build-arg EXTRA_APT_PACKAGES="radare2 checksec" jedi-static
+ARG EXTRA_APT_PACKAGES=""
+ARG EXTRA_PIP_PACKAGES=""
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     wget \
@@ -13,41 +17,35 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-in
     git \
     python3 \
     python3-pip \
-    build-essential \
-    gcc \
-    g++ \
     file \
     binutils \
     elfutils \
-    gdb \
-    gdbserver \
-    strace \
-    ltrace \
-    valgrind \
     openjdk-21-jdk \
     golang-go \
     rustc \
     cargo \
-    qemu-user \
-    qemu-user-static \
-    wine \
-    wine32:i386 \
-    wine64 \
-    xvfb \
-    xauth \
     p7zip-full \
     osslsigncode \
     apktool \
     yara \
+    && (apt-get install -y --no-install-recommends radare2 checksec || true) \
+    && if [ -n "${EXTRA_APT_PACKAGES}" ]; then \
+         apt-get install -y --no-install-recommends ${EXTRA_APT_PACKAGES}; \
+       fi \
     && update-ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Node.js 22
+# Paquets Python additionnels optionnels au build (dans site-packages système, immuables)
+RUN if [ -n "${EXTRA_PIP_PACKAGES}" ]; then \
+      pip3 install --no-cache-dir --break-system-packages ${EXTRA_PIP_PACKAGES}; \
+    fi
+
+# Node.js 22 (exécution du daemon worker)
 RUN curl -fsSL --http1.1 --retry 5 --retry-all-errors https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Ghidra Headless (NSA official release)
+# Ghidra Headless (release officielle NSA) — SHA-256 vérifié dès que GHIDRA_SHA256 est renseigné
 ENV GHIDRA_VERSION=11.3.1
 ENV GHIDRA_HOME=/opt/ghidra
 ARG GHIDRA_SHA256=""
@@ -57,7 +55,7 @@ RUN curl -fsSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 "https://g
     && mv /opt/ghidra_* /opt/ghidra \
     && rm -f /tmp/ghidra.zip
 
-# JADX (Android DEX/JAR decompiler)
+# JADX (décompilateur Android DEX/JAR) — SHA-256 vérifié dès que JADX_SHA256 est renseigné
 ENV JADX_VERSION=1.5.1
 ENV JADX_HOME=/opt/jadx
 ARG JADX_SHA256=""
@@ -69,17 +67,22 @@ RUN curl -fsSL --http1.1 --retry 5 --retry-all-errors --retry-delay 5 "https://g
     && ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx \
     && rm -f /tmp/jadx.zip
 
-RUN useradd --create-home --shell /bin/bash --uid 10001 jedi
+RUN groupadd --gid 10001 jedi \
+    && useradd --create-home --shell /bin/bash --uid 10001 --gid 10001 jedi
 
 WORKDIR /opt/jedi-worker
 COPY jedi-worker.mjs /opt/jedi-worker/jedi-worker.mjs
 COPY pe_extract.py /opt/jedi-worker/pe_extract.py
 COPY ghidra /opt/jedi-worker/ghidra
 
+# Volume persistant pour outils additionnels installés à chaud (non-root)
 RUN mkdir -p /home/jedi/tools/bin /home/jedi/tools/python/bin /home/jedi/tools/npm/bin /home/jedi/tools/cargo/bin /home/jedi/tools/go \
-    && chown -R jedi:jedi /opt/jedi-worker /home/jedi/tools
+    && chown -R jedi:jedi /opt/jedi-worker /home/jedi/tools \
+    && chmod 0750 /opt/jedi-worker
 
-ENV JEDI_TOOLS_DIR=/home/jedi/tools \
+ENV JEDI_WORKER_ROLE=static \
+    JEDI_ALLOW_WORKER_TOOL_INSTALL=1 \
+    JEDI_TOOLS_DIR=/home/jedi/tools \
     PIP_TARGET=/home/jedi/tools/python \
     NPM_CONFIG_PREFIX=/home/jedi/tools/npm \
     CARGO_HOME=/home/jedi/tools/cargo \
@@ -87,6 +90,9 @@ ENV JEDI_TOOLS_DIR=/home/jedi/tools \
     GOBIN=/home/jedi/tools/bin \
     PYTHONPATH=/home/jedi/tools/python \
     PATH="/home/jedi/tools/bin:/home/jedi/tools/python/bin:/home/jedi/tools/npm/bin:/home/jedi/tools/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD pgrep -f jedi-worker.mjs >/dev/null || exit 1
 
 USER jedi
 CMD ["node", "/opt/jedi-worker/jedi-worker.mjs"]

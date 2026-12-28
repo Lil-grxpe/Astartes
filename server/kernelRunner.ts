@@ -326,7 +326,7 @@ export async function runQemuSystemLocal(options: QemuSystemRunOptions): Promise
       stderr: '',
       durationMs: Date.now() - start,
       command: [],
-      note: 'qemu-system absent de cet hôte : utilisez l’image Worker pwn (Dockerfile.pwn) pour l’émulation noyau complète.',
+      note: 'qemu-system absent de cet hôte : utilisez l’image worker dynamique (Dockerfile.dynamic) pour l’émulation noyau complète.',
     };
   }
   const imagePath = options.imagePath ? path.resolve(options.imagePath) : undefined;

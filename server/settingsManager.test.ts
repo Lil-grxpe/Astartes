@@ -14,7 +14,7 @@ test('settingsManager saves, validates, clamps, and resets Jedi runtime preferen
     const initial = getJediPreferences(store);
     assert.equal(initial.sandbox.blockNetwork, true);
     assert.equal(initial.sandbox.fuzzBudgetMs, 2200);
-    assert.equal(initial.worker.defaultWorkerName, 'jedi-heavy-worker-docker');
+    assert.equal(initial.worker.defaultWorkerName, 'jedi-static-docker');
 
     const updated = saveJediPreferences(
       {

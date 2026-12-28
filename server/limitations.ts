@@ -264,7 +264,7 @@ export const RE_METHODOLOGY_CAPABILITIES: ReMethodologyCapability[] = [
     toolName: 'run_coverage_fuzz',
     cliCommand: 'afl-fuzz | harness | libfuzzer',
     summary: 'Orchestration AFL++ (instrumenté et mode QEMU -Q), libFuzzer (clang -fsanitize=fuzzer,address,undefined), génération de harness C/C++ et collecte des crashs/hangs.',
-    honestLimit: 'Dépend de la présence de afl-fuzz ou clang/compiler-rt (installés dans worker/Dockerfile.pwn).',
+    honestLimit: 'Dépend de la présence de afl-fuzz ou clang/compiler-rt (installés dans worker/Dockerfile.dynamic).',
   },
   {
     id: 2,

@@ -22,7 +22,7 @@ services:
       - jedi-store:/var/lib/jedi
     networks:
       - jedi-net
-      - pwn-control
+      - dynamic-control
     cap_drop:
       - ALL
     security_opt:
@@ -33,95 +33,79 @@ services:
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=512m
 
-  # Worker léger par défaut (ELF/PE statique, binutils, gdb, strace, yara, 7z)
-  jedi-worker:
+  # Worker 1 : analyse statique (Ghidra, JADX, apktool, binutils, yara, PE extract)
+  jedi-static:
     build:
       context: ./worker
-      dockerfile: Dockerfile
-    container_name: jedi-worker
-    restart: unless-stopped
-    environment:
-      JEDI_CONTROL_URL: http://jedi-control:3000
-      JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-worker}"
-      JEDI_WORKER_NAME: ${JEDI_WORKER_NAME:-jedi-worker-lean}
-      JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
-      JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
-    depends_on:
-      jedi-control:
-        condition: service_healthy
-    networks:
-      - jedi-net
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    cpus: 1.0
-    mem_limit: 1g
-    pids_limit: 256
-    tmpfs:
-      - /tmp:rw,nosuid,nodev,size=512m
-
-  # Worker lourd optionnel (--profile heavy : Ghidra, JADX, apktool, Wine, Go, Rust, QEMU)
-  jedi-heavy-worker:
-    profiles: ["heavy"]
-    build:
-      context: ./worker
-      dockerfile: Dockerfile.heavy
+      dockerfile: Dockerfile.static
       args:
         GHIDRA_SHA256: "${GHIDRA_SHA256:-}"
         JADX_SHA256: "${JADX_SHA256:-}"
-    container_name: jedi-heavy-worker
+        EXTRA_APT_PACKAGES: "${STATIC_EXTRA_APT_PACKAGES:-}"
+        EXTRA_PIP_PACKAGES: "${STATIC_EXTRA_PIP_PACKAGES:-}"
+    container_name: jedi-static
     restart: unless-stopped
     environment:
       JEDI_CONTROL_URL: http://jedi-control:3000
-      JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-heavy-worker}"
-      JEDI_WORKER_NAME: ${JEDI_HEAVY_WORKER_NAME:-jedi-heavy-worker-docker}
+      JEDI_WORKER_ID: worker-jedi-static-docker
+      JEDI_WORKER_ROLE: static
+      JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-static}"
+      JEDI_WORKER_NAME: ${JEDI_STATIC_WORKER_NAME:-jedi-static-docker}
       GHIDRA_HOME: /opt/ghidra
       JADX_HOME: /opt/jadx
       JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
-      JEDI_WINE_TIMEOUT_MS: "${JEDI_WINE_TIMEOUT_MS:-120000}"
       JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
       JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
+      JEDI_ALLOW_WORKER_TOOL_INSTALL: "${JEDI_ALLOW_WORKER_TOOL_INSTALL:-1}"
+      JEDI_TOOLS_DIR: /home/jedi/tools
     depends_on:
       jedi-control:
         condition: service_healthy
     networks:
       - jedi-net
+    volumes:
+      - jedi-static-tools:/home/jedi/tools
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    cpus: 2.0
-    mem_limit: 4g
-    pids_limit: 512
+    cpus: "${JEDI_STATIC_CPU_LIMIT:-2.0}"
+    mem_limit: "${JEDI_STATIC_MEM_LIMIT:-4g}"
+    pids_limit: ${JEDI_STATIC_PIDS_LIMIT:-512}
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=2g
 
-  # Worker pwn/kernel isolé (--profile pwn)
-  jedi-pwn-worker:
-    profiles: ["pwn"]
+  # Worker 2 : analyse dynamique isolée (GDB+GEF, strace/valgrind, AFL++, QEMU, Wine, pwn)
+  jedi-dynamic:
     build:
       context: ./worker
-      dockerfile: Dockerfile.pwn
+      dockerfile: Dockerfile.dynamic
       args:
-        GHIDRA_SHA256: "${GHIDRA_SHA256:-}"
-    container_name: jedi-pwn-worker
+        EXTRA_APT_PACKAGES: "${DYNAMIC_EXTRA_APT_PACKAGES:-}"
+        EXTRA_PIP_PACKAGES: "${DYNAMIC_EXTRA_PIP_PACKAGES:-}"
+    container_name: jedi-dynamic
     restart: unless-stopped
     environment:
       JEDI_CONTROL_URL: http://jedi-control:3000
-      JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-pwn-worker}"
-      JEDI_WORKER_NAME: ${JEDI_PWN_WORKER_NAME:-jedi-pwn-worker-docker}
-      JEDI_QEMU_TIMEOUT_MS: ${JEDI_QEMU_TIMEOUT_MS:-15000}
-      GHIDRA_HOME: /opt/ghidra
-      JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
+      JEDI_WORKER_ID: worker-jedi-dynamic-docker
+      JEDI_WORKER_ROLE: dynamic
+      JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-dynamic}"
+      JEDI_WORKER_NAME: ${JEDI_DYNAMIC_WORKER_NAME:-jedi-dynamic-docker}
+      JEDI_QEMU_TIMEOUT_MS: "${JEDI_QEMU_TIMEOUT_MS:-15000}"
+      JEDI_WINE_TIMEOUT_MS: "${JEDI_WINE_TIMEOUT_MS:-120000}"
       JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
       JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
+      JEDI_ALLOW_WORKER_TOOL_INSTALL: "${JEDI_ALLOW_WORKER_TOOL_INSTALL:-1}"
+      JEDI_TOOLS_DIR: /home/jedi/tools
     depends_on:
       jedi-control:
         condition: service_healthy
-    # Réseau strictement interne : aucune sortie Internet.
+    # Réseau strictement interne : aucune sortie Internet par défaut.
+    # Pour installer des paquets supplémentaires : utiliser DYNAMIC_EXTRA_APT_PACKAGES / DYNAMIC_EXTRA_PIP_PACKAGES au build.
     networks:
-      - pwn-control
+      - dynamic-control
+    volumes:
+      - jedi-dynamic-tools:/home/jedi/tools
     read_only: true
     cap_drop:
       - ALL
@@ -130,9 +114,9 @@ services:
       - SYS_PTRACE
     security_opt:
       - no-new-privileges:true
-    cpus: "${JEDI_PWN_CPU_LIMIT:-2.0}"
-    mem_limit: "${JEDI_PWN_MEM_LIMIT:-4g}"
-    pids_limit: ${JEDI_PWN_PIDS_LIMIT:-256}
+    cpus: "${JEDI_DYNAMIC_CPU_LIMIT:-2.0}"
+    mem_limit: "${JEDI_DYNAMIC_MEM_LIMIT:-4g}"
+    pids_limit: ${JEDI_DYNAMIC_PIDS_LIMIT:-256}
     ulimits:
       core: 0
       nofile:
@@ -141,14 +125,16 @@ services:
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=2g
       - /var/tmp:rw,nosuid,nodev,size=512m
-      - /home/jedi:rw,nosuid,nodev,size=256m
+      - /home/jedi:rw,nosuid,nodev,size=256m,mode=0750,uid=10001,gid=10001
 
 networks:
   jedi-net:
     driver: bridge
-  pwn-control:
+  dynamic-control:
     driver: bridge
     internal: true
 
 volumes:
   jedi-store:
+  jedi-static-tools:
+  jedi-dynamic-tools:

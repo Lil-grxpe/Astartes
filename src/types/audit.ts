@@ -586,7 +586,9 @@ export type WorkerCapabilityId =
   | 'wine'
   | 'android_jvm'
   | 'pe_extract'
-  | 'tool_install';
+  | 'tool_install'
+  | 'static'
+  | 'dynamic';
 
 export interface WorkerNodeRecord {
   id: string;

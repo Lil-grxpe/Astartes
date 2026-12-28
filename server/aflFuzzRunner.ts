@@ -381,7 +381,7 @@ export async function runAflFuzzCampaign(params: {
       stdoutTail: '',
       stderrTail: '',
       limitations: [
-        'afl-fuzz absent sur cet hôte — utilisez le Worker Système 2 (worker/Dockerfile.pwn inclut afl++) ou installez afl++.',
+        'afl-fuzz absent sur cet hôte — utilisez le worker dynamique (worker/Dockerfile.dynamic inclut afl++) ou installez afl++.',
       ],
       note: 'Fallback recommandé : `fuzz-bin` (mutationnel local) ou libFuzzer si clang est disponible.',
     };

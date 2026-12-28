@@ -30,7 +30,7 @@ export function isToolInstallManager(value: unknown): value is ToolInstallManage
 }
 
 /**
- * Strict validation for user-space tool installations inside `jedi-heavy-worker`.
+ * Strict validation for user-space tool installations inside `jedi-static` and `jedi-dynamic`.
  * Blocks root package managers (`apt`, `apk`, etc.), CLI flags, URLs, path traversal, and shell characters.
  */
 export function validateToolInstallRequest(
@@ -40,7 +40,7 @@ export function validateToolInstallRequest(
   const manager = typeof rawManager === 'string' ? rawManager.trim().toLowerCase() : '';
   if (!isToolInstallManager(manager)) {
     throw new Error(
-      `Gestionnaire refusé ("${manager || 'vide'}"). Seuls ${TOOL_INSTALL_MANAGERS.join(', ')} sont autorisés en espace utilisateur dans jedi-heavy-worker (les paquets système root comme apt restent figés dans l'image Docker).`,
+      `Gestionnaire refusé ("${manager || 'vide'}"). Seuls ${TOOL_INSTALL_MANAGERS.join(', ')} sont autorisés en espace utilisateur dans jedi-static / jedi-dynamic (les paquets système root comme apt se configurent via EXTRA_APT_PACKAGES au build Docker).`,
     );
   }
 

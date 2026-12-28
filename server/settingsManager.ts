@@ -27,7 +27,7 @@ export const DEFAULT_JEDI_PREFERENCES: JediRuntimePreferences = {
   },
   worker: {
     controlUrlHint: 'http://127.0.0.1:3000',
-    defaultWorkerName: 'jedi-heavy-worker-docker',
+    defaultWorkerName: 'jedi-static-docker',
     defaultStagingUrl: '',
   },
 };

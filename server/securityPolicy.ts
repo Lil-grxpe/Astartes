@@ -59,13 +59,13 @@ export function assertPwnNativeExecutionAllowed(
     if (isWinePeEnabled(env)) return;
     throw new Error(
       'Exécution Wine (wine_pe) désactivée. Définissez JEDI_WINE_PE_EXEC=true (ou JEDI_PWN_NATIVE_EXEC=true) dans le .env du plan de contrôle, '
-        + 'relancez le serveur Jedi, puis démarrez le worker lourd (scripts/jedi-up.sh ou docker compose --profile pwn up -d). '
+        + 'relancez le serveur Jedi, puis démarrez les workers (scripts/jedi-up.sh ou docker compose up -d). '
         + 'L\'extraction statique d\'un PE (overlay/LZMA/Authenticode) reste possible sans Wine via le kind "pe_extract".',
     );
   }
   if (isPwnNativeExecutionEnabled(env)) return;
   throw new Error(
-    `Exécution native isolée désactivée pour "${kind}". Définissez JEDI_PWN_NATIVE_EXEC=true sur le plan de contrôle et démarrez le profil Docker isolé (--profile pwn).`,
+    `Exécution native isolée désactivée pour "${kind}". Définissez JEDI_PWN_NATIVE_EXEC=true sur le plan de contrôle et démarrez le conteneur isolé jedi-dynamic.`,
   );
 }
 

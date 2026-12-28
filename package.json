@@ -6,10 +6,7 @@
   "scripts": {
     "dev": "PORT=3000 HOST=0.0.0.0 JEDI_ALLOW_INSECURE_BIND=1 tsx server.ts",
     "docker:up": "docker compose up -d --build",
-    "docker:up:heavy": "docker compose --profile heavy up -d --build",
-    "docker:up:pwn": "docker compose --profile pwn up -d --build",
-    "docker:up:all": "docker compose --profile heavy --profile pwn up -d --build",
-    "docker:down": "docker compose --profile heavy --profile pwn down",
+    "docker:down": "docker compose down",
     "docker:doctor": "./scripts/doctor.sh",
     "docker:logs": "docker compose logs -f",
     "cli": "tsx cli/jedi.ts",

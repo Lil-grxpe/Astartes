@@ -905,6 +905,8 @@ async function startServer() {
     'aflpp',
     'pe_extract',
     'tool_install',
+    'static',
+    'dynamic',
   ]);
 
   app.get('/api/workers', (req, res) => {
@@ -998,6 +1000,7 @@ async function startServer() {
       qemuMode?: unknown;
       manager?: string;
       packages?: unknown;
+      target?: string;
     };
     const kind = String(body.kind ?? '') as WorkerJobKind;
     if (!VALID_WORKER_KINDS.has(kind)) {
@@ -1083,7 +1086,12 @@ async function startServer() {
         requiredCapabilities = ['pwn_tools'];
       } else if (kind === 'tool_install') {
         const validated = validateToolInstallRequest(body.manager, body.packages);
-        requiredCapabilities = ['tool_install'];
+        const rawTarget = typeof body.target === 'string' ? body.target.trim().toLowerCase() : '';
+        if (rawTarget && rawTarget !== 'static' && rawTarget !== 'dynamic') {
+          throw new Error(`Cible tool_install invalide ("${rawTarget}"). Utilisez "static" ou "dynamic".`);
+        }
+        const target = (rawTarget === 'static' || rawTarget === 'dynamic') ? rawTarget : undefined;
+        requiredCapabilities = target ? ['tool_install', target] : ['tool_install'];
         jobLanguage =
           validated.manager === 'pip'
             ? 'python'
@@ -1093,7 +1101,8 @@ async function startServer() {
         executionPayload.language = jobLanguage;
         executionPayload.manager = validated.manager;
         executionPayload.packages = validated.packages;
-        payloadSummary = `tool_install · ${validated.manager}: ${validated.packages.join(', ')}`;
+        if (target) executionPayload.target = target;
+        payloadSummary = `tool_install${target ? ` [${target}]` : ''} · ${validated.manager}: ${validated.packages.join(', ')}`;
       }
       const stagingUrl =
         typeof body.stagingUrl === 'string'

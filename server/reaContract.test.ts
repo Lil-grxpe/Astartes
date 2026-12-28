@@ -28,7 +28,7 @@ test('reaContract builds unified envelope, error contract, and resolves clamped 
     code: 'capability_unavailable',
     category: 'unavailable',
     message: 'jadx not installed',
-    remediation: 'Enable jadx in jedi-heavy-worker',
+    remediation: 'Enable jadx in jedi-static',
   });
   assert.equal(err.code, 'capability_unavailable');
   assert.equal(err.retryable, false);

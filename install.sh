@@ -11,7 +11,7 @@ MODE=""
 CONTROL_URL="http://127.0.0.1:3000"
 CONTROL_URL_EXPLICIT=0
 WORKER_TOKEN=""
-WORKER_NAME="jedi-heavy-worker-docker"
+WORKER_NAME="jedi-static-docker"
 AUTO_YES=0
 INSTALL_SYS_DEPS=0
 INSTALL_DOCKER=0
@@ -20,10 +20,7 @@ RE_CORPUS_READY=0
 SKIP_BUILD=0
 SKIP_TESTS=0
 NO_START=0
-WITH_PWN=1
-WITH_PWN_EXPLICIT=0
 GHIDRA_SHA256=""
-PWN_SKIPPED_REASON=""
 
 if [[ -t 1 ]]; then
   C_RESET='\033[0m'
@@ -56,15 +53,13 @@ OPTIONS:
                                   system2 = Worker lourd Docker (Rust, Go, Java, PHP, QEMU, Ghidra, Wine)
   --control-url <url>           URL du serveur API Jedi pour le Worker (défaut: http://host.docker.internal:3000)
   --worker-token <token>        Jeton partagé Worker (sinon généré / récupéré automatiquement)
-  --worker-name <nom>           Nom du nœud Worker affiché dans Jedi (défaut: jedi-heavy-worker-docker)
-  --ghidra-sha256 <hash>        SHA-256 de l'archive Ghidra (requis pour construire le Worker pwn isolé)
+  --worker-name <nom>           Nom du nœud Worker affiché dans Jedi (défaut: jedi-static-docker)
+  --ghidra-sha256 <hash>        SHA-256 optionnel de l'archive Ghidra (vérifié au build de jedi-static)
   --install-sys-deps            Installe automatiquement les paquets système manquants (gcc, g++, gdb, python3, binutils, util-linux)
   --install-docker              Installe Docker Engine + Compose plugin si absent (Linux apt/dnf)
   --skip-build                  Ignore npm run lint && npm run build
   --skip-tests                  Ignore npm test
   --no-start                    Configure et build sans démarrer les conteneurs Docker
-  --with-pwn                    Construit aussi le Worker pwn/kernel (profil pwn, requiert GHIDRA_SHA256)
-  --no-pwn                      Ignore le Worker pwn/kernel (image pwn non construite)
   --fetch-re-corpus             Télécharge et indexe le corpus public RE (défaut en modes all/system1)
   --no-fetch-re-corpus          Ignore le téléchargement du corpus public RE
   -y, --yes                     Mode non-interactif (accepte les choix par défaut)
@@ -124,15 +119,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-start)
       NO_START=1
-      shift
-      ;;
-    --with-pwn)
-      WITH_PWN=1
-      WITH_PWN_EXPLICIT=1
-      shift
-      ;;
-    --no-pwn)
-      WITH_PWN=0
       shift
       ;;
     --fetch-re-corpus)
@@ -614,39 +600,22 @@ install_system2() {
   fi
   ok "Configuration worker/.env prête (droits 0600)."
 
-  if [[ "$WITH_PWN" -eq 1 && -z "$GHIDRA_SHA256" ]]; then
-    if [[ "$WITH_PWN_EXPLICIT" -eq 1 ]]; then
-      err "--with-pwn exige GHIDRA_SHA256 (définissez GHIDRA_SHA256 dans .env/worker/.env ou passez --ghidra-sha256 <hash>)."
-      exit 1
-    fi
-    PWN_SKIPPED_REASON="GHIDRA_SHA256 non défini"
-    warn "GHIDRA_SHA256 non défini : le worker pwn isolé est ignoré (renseignez GHIDRA_SHA256 puis relancez avec --with-pwn)."
-    WITH_PWN=0
-  fi
-
   local compose_args=(-f "$worker_dir/docker-compose.yml" --env-file "$worker_dir/.env")
   if [[ -f "$worker_dir/docker-compose.override.yml" ]]; then
     compose_args+=(-f "$worker_dir/docker-compose.override.yml")
-  fi
-  if [[ "$WITH_PWN" -eq 1 ]]; then
-    compose_args+=(--profile pwn)
   fi
 
   if [[ "$NO_START" -eq 1 ]]; then
     info "Option --no-start active : construction des images sans démarrer les conteneurs..."
     docker compose "${compose_args[@]}" build
-    ok "Images Système 2 construites."
+    ok "Images Système 2 (jedi-static & jedi-dynamic) construites."
     return 0
   fi
 
-  local pwn_label=""
-  if [[ "$WITH_PWN" -eq 1 ]]; then
-    pwn_label=" + Worker pwn/kernel"
-  fi
-  info "Construction et démarrage de la pile Docker Système 2 (Ghidra, QEMU, Rust/Go/Java/PHP, Wine${pwn_label})..."
-  info "Le premier build télécharge Ghidra et les toolchains (plusieurs minutes)."
+  info "Construction et démarrage des 2 workers Docker (jedi-static & jedi-dynamic)..."
+  info "Le premier build télécharge Ghidra, JADX et les toolchains (plusieurs minutes)."
   docker compose "${compose_args[@]}" up -d --build
-  ok "Conteneurs Système 2 démarrés."
+  ok "Conteneurs jedi-static et jedi-dynamic démarrés."
   docker compose "${compose_args[@]}" ps
 }
 
@@ -658,13 +627,9 @@ print_summary() {
     printf "      NODE_ENV=production npm start  (production après npm run build)\n"
   fi
   if [[ "$MODE" == "all" || "$MODE" == "system2" ]]; then
-    printf "  • Système 2 : pile Docker configurée pour %s\n" "$CONTROL_URL"
-    printf "      Logs Worker : docker compose -f worker/docker-compose.yml logs -f jedi-heavy-worker\n"
-    if [[ "$WITH_PWN" -eq 1 ]]; then
-      printf "      Logs Worker pwn : docker compose -f worker/docker-compose.yml --profile pwn logs -f jedi-pwn-worker\n"
-    elif [[ -n "$PWN_SKIPPED_REASON" ]]; then
-      printf "      Worker pwn : ignoré (%s — ajoutez GHIDRA_SHA256 puis relancez avec --with-pwn)\n" "$PWN_SKIPPED_REASON"
-    fi
+    printf "  • Système 2 : pile Docker 2 workers configurée pour %s\n" "$CONTROL_URL"
+    printf "      Logs statique  : docker compose -f worker/docker-compose.yml logs -f jedi-static\n"
+    printf "      Logs dynamique : docker compose -f worker/docker-compose.yml logs -f jedi-dynamic\n"
   fi
   if [[ "$RE_CORPUS_READY" -eq 1 ]]; then
     printf "  • Corpus RAG RE (scripts/re-corpus-urls.txt) : .jedi-store/re-corpus/ + .jedi-store/jedi.sqlite\n"
@@ -700,8 +665,7 @@ preflight_installation() {
   fi
 
   if [[ "$MODE" == "all" || "$MODE" == "system2" ]]; then
-    required_mb=8192
-    [[ "$WITH_PWN" -eq 1 ]] && required_mb=15360
+    required_mb=15360
 
     if ! has_cmd docker || ! docker compose version >/dev/null 2>&1; then
       warn "Docker ou Docker Compose v2 sera vérifié avant le démarrage du Système 2."

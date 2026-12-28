@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Arrête la pile Jedi-REA : API et conteneurs Docker (y compris profils heavy et pwn).
-# Les volumes persistants sont conservés.
+# Arrête la pile Jedi-REA : API et les 2 conteneurs Docker (jedi-static, jedi-dynamic).
+# Les volumes persistants (jedi-static-tools, jedi-dynamic-tools) sont conservés.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -20,7 +20,7 @@ if command -v docker >/dev/null 2>&1; then
   if [[ -f "$REPO_DIR/worker/docker-compose.override.yml" ]]; then
     COMPOSE_FILES+=(-f "$REPO_DIR/worker/docker-compose.override.yml")
   fi
-  docker compose "${COMPOSE_FILES[@]}" --profile heavy --profile pwn down --remove-orphans
+  docker compose "${COMPOSE_FILES[@]}" down --remove-orphans
 else
   echo "docker absent : rien à arrêter" >&2
 fi

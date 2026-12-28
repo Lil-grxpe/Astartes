@@ -94,6 +94,12 @@ export async function detectCapabilities() {
   const caps = [];
   const versions = {};
 
+  const role = String(process.env.JEDI_WORKER_ROLE || '').trim().toLowerCase();
+  if (role === 'static' || role === 'dynamic') {
+    caps.push(role);
+    versions.role = role;
+  }
+
   const checks = [
     ['rust', 'rustc', ['--version']],
     ['go', 'go', ['version']],
@@ -251,7 +257,7 @@ export async function detectCapabilities() {
     }
   }
 
-  // Check persistent non-root user-space tool installation (jedi-heavy-worker ONLY)
+  // Check persistent non-root user-space tool installation (jedi-static / jedi-dynamic)
   if (process.env.JEDI_ALLOW_WORKER_TOOL_INSTALL === '1') {
     const toolsDir = getToolsDir();
     try {
@@ -274,7 +280,7 @@ export async function detectCapabilities() {
         versions.tool_install = `${availableMgrs.sort().join(',')} @ ${toolsDir}`;
       }
     } catch {
-      // Tools directory is absent or read-only (e.g. jedi-pwn-worker)
+      // Tools directory is absent or read-only
     }
   }
 
@@ -725,7 +731,7 @@ export function validateToolInstallRequest(payload) {
   const manager = typeof payload?.manager === 'string' ? payload.manager.trim().toLowerCase() : '';
   if (!TOOL_INSTALL_MANAGERS.includes(manager)) {
     throw new Error(
-      `Gestionnaire refusé ("${manager || 'vide'}"). Seuls ${TOOL_INSTALL_MANAGERS.join(', ')} sont autorisés en espace utilisateur dans jedi-heavy-worker (les paquets système root comme apt restent figés dans l'image Docker).`,
+      `Gestionnaire refusé ("${manager || 'vide'}"). Seuls ${TOOL_INSTALL_MANAGERS.join(', ')} sont autorisés en espace utilisateur dans jedi-static / jedi-dynamic (les paquets système root comme apt se configurent via EXTRA_APT_PACKAGES au build Docker).`,
     );
   }
   const rawPackages = payload?.packages;
@@ -796,7 +802,7 @@ function workerChildEnv(extra = {}) {
 async function runToolInstallJob(payload) {
   if (process.env.JEDI_ALLOW_WORKER_TOOL_INSTALL !== '1') {
     throw new Error(
-      'Installation d’outils désactivée sur ce worker (JEDI_ALLOW_WORKER_TOOL_INSTALL != 1). Utilisez jedi-heavy-worker.',
+      'Installation d’outils désactivée sur ce worker (JEDI_ALLOW_WORKER_TOOL_INSTALL != 1). Définissez JEDI_ALLOW_WORKER_TOOL_INSTALL=1 sur jedi-static ou jedi-dynamic.',
     );
   }
   const { manager, packages } = validateToolInstallRequest(payload);

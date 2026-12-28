@@ -163,7 +163,7 @@ export async function runLightweightSymbolicSeedHelper(
     seedAscii = /^[\x20-\x7e\t\r\n]*$/.test(txt) ? txt : undefined;
   }
   if (!res.ok) {
-    limitations.push('Exécution échouée ou outil Z3/angr absent sur cet hôte (disponible dans worker/Dockerfile.pwn).');
+    limitations.push('Exécution échouée ou outil Z3/angr absent sur cet hôte (disponible dans worker/Dockerfile.dynamic).');
   }
 
   return {
