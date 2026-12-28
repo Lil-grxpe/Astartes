@@ -52,10 +52,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     clang \
     p7zip-full \
     osslsigncode \
+    yara \
+    && update-ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Outils RE bonus optionnels (radare2 / checksec)
-RUN apt-get update && (apt-get install -y --no-install-recommends checksec radare2 || true) \
+# Outils RE bonus optionnels (radare2 / checksec) et runtime libFuzzer (clang)
+RUN apt-get update && (apt-get install -y --no-install-recommends libclang-rt-dev || apt-get install -y --no-install-recommends libclang-rt-18-dev || true) \
+    && (apt-get install -y --no-install-recommends checksec radare2 || true) \
     && rm -rf /var/lib/apt/lists/*
 
 # Node.js 22 (exécution du daemon worker)

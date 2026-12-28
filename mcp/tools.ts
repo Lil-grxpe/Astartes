@@ -37,7 +37,6 @@ import {
 } from '../server/rePlaybooks.ts';
 import { runIndependentSastScan } from '../server/sastScanner.ts';
 import { exportVerifiedTrajectoriesJsonl } from '../server/reTrajectoryEval.ts';
-import { replayExploitRemote } from '../server/remoteTarget.ts';
 import {
   buildSanitizedEnv,
   supportsLinuxUnshare,
@@ -62,7 +61,6 @@ import {
 import { getJediStore, type TriageBudgetSpent, type TriageCoverage } from '../server/storage.ts';
 import { runLightweightSymbolicSeedHelper, type SymbolicTemplateKind } from '../server/symbolicSeedHelper.ts';
 import { TOOL_INSTALL_MANAGERS, validateToolInstallRequest } from '../server/toolInstall.ts';
-import { probeWebRoutesInSandbox } from '../server/webApiSandbox.ts';
 import {
   dispatchWorkerJobsForAudit,
   getWorkerAuthStatus,
@@ -97,6 +95,23 @@ import {
   formatJUnitXmlReport,
   formatSarifReport,
 } from '../src/utils/exportFormats.ts';
+import { getEvidenceViewStore } from '../server/evidenceViewStore.ts';
+import {
+  type DoctorScope,
+  buildReaEnvelope,
+  buildScopedDoctorReport,
+  resolveActiveLimits,
+} from '../server/reaContract.ts';
+import {
+  CYBER_SKILL_PROFILES,
+  expandBilingualReQuery,
+  resolveSkillProfileSubdomains,
+} from '../server/skillProfiles.ts';
+import { inspectAndroidPackage } from '../src/utils/androidInspector.ts';
+import { inspectDfirArtifact } from '../src/utils/dfirInspector.ts';
+import { inspectDotnetAssembly } from '../src/utils/dotnetInspector.ts';
+import { inspectMobileRuntimeArtifact } from '../src/utils/mobileRuntimeInspector.ts';
+import { inspectPeDeep } from '../src/utils/peDeepInspector.ts';
 import type { McpJobManager } from './jobs.ts';
 import type { McpToolSpec } from './protocol.ts';
 import {
@@ -444,14 +459,21 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_health',
       description:
-        'Vérifie l’état du sandbox (unshare et politique réseau), la disponibilité des outils d’analyse/fuzzing/pwn, la politique de sécurité active et les statistiques SQLite.',
+        'Vérifie l’état du sandbox (unshare et politique réseau), la disponibilité des outils d’analyse/fuzzing/pwn, la politique de sécurité active et les statistiques SQLite. Supporte un filtrage optionnel `scope` (all|linux|windows|android|dotnet|skills).',
       inputSchema: {
         type: 'object',
-        properties: {},
+        properties: {
+          scope: {
+            type: 'string',
+            enum: ['all', 'linux', 'windows', 'android', 'dotnet', 'skills'],
+            description: 'Restreint le diagnostic à une plateforme ou un domaine (façon rea doctor).',
+          },
+        },
         additionalProperties: false,
       },
       handler: async (args) => {
-        assertNoUnknownKeys(args, new Set(), 'jedi_health');
+        assertNoUnknownKeys(args, new Set(['scope']), 'jedi_health');
+        const scope = (readOptionalString(args, 'scope', 16) ?? 'all') as DoctorScope;
         const [unshareAvailable, pwnMatrix, fuzzers] = await Promise.all([
           supportsLinuxUnshare(),
           buildPwnToolMatrix(),
@@ -551,7 +573,65 @@ export function createJediMcpTools(ctx: {
           capabilities: RE_METHODOLOGY_CAPABILITIES,
           storage: store.getStorageStats(),
           sessionEvidenceCount: ledger.size(),
+          retainedEvidenceViews: getEvidenceViewStore().stats(),
           activeJobs: jobs.list(10),
+          scopedDoctor: buildScopedDoctorReport(scope, {
+            linuxSandbox: {
+              scopes: ['linux'],
+              ready: unshareAvailable,
+              detail: unshareAvailable ? 'unshare Linux disponible' : 'unshare indisponible (fail-closed actif)',
+              remedy: unshareAvailable ? undefined : 'Exécuter sur Linux avec user namespaces ou via worker Docker.',
+            },
+            linuxFuzzers: {
+              scopes: ['linux'],
+              ready: fuzzers.aflFuzz || fuzzers.libFuzzer,
+              detail: `AFL++=${fuzzers.aflFuzz} libFuzzer=${fuzzers.libFuzzer}`,
+              remedy: 'Démarrer le worker pwn Docker pour AFL++/clang.',
+            },
+            windowsPeStatic: {
+              scopes: ['windows'],
+              ready: true,
+              detail: 'Inspecteur PE32/PE32+ statique pur TS intégré (imports, imphash, TLS, LoadConfig, WIN_CERTIFICATE).',
+            },
+            dotnetStatic: {
+              scopes: ['windows', 'dotnet'],
+              ready: true,
+              detail: 'Inspecteur ECMA-335/.NET statique pur TS intégré (CLR, métadonnées, P/Invoke, risques).',
+            },
+            windowsWineWorker: {
+              scopes: ['windows'],
+              ready: workerCapabilities.includes('wine'),
+              detail: workerCapabilities.includes('wine') ? 'Worker Wine en ligne' : 'Aucun worker Wine en ligne',
+              remedy: 'Lancer npm run docker:up pour activer wine_pe/pe_extract.',
+            },
+            androidStatic: {
+              scopes: ['android'],
+              ready: true,
+              detail: 'Inspecteur APK/AAB/AXML/Sig v1-v3.1 statique pur TS intégré.',
+            },
+            mobileRuntimeStatic: {
+              scopes: ['android'],
+              ready: true,
+              detail: 'Inspecteur statique pur TS Unity IL2CPP (global-metadata.dat) et Flutter/Dart AOT (libapp.so).',
+            },
+            dfirStatic: {
+              scopes: ['windows', 'linux'],
+              ready: true,
+              detail: 'Inspecteur statique pur TS EVTX, Prefetch (.pf), LNK, Debian (.deb), Go buildinfo et Rust cargo-auditable.',
+            },
+            androidWorker: {
+              scopes: ['android'],
+              ready: workerCapabilities.includes('android_jvm'),
+              detail: workerCapabilities.includes('android_jvm') ? 'Worker Android (apktool) en ligne' : 'Aucun worker Android en ligne',
+              remedy: 'Lancer npm run docker:up pour activer android_apk (apktool/JADX).',
+            },
+            skillsKb: {
+              scopes: ['skills'],
+              ready: kbEntries > 0,
+              detail: `${kbEntries} entrées FTS5, ${CYBER_SKILL_PROFILES.length} profils défensifs configurés.`,
+              remedy: kbEntries > 0 ? undefined : 'Exécuter ./scripts/import-cyber-skills.sh',
+            },
+          }),
         };
       },
     },
@@ -1580,13 +1660,13 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_symbolic_and_pwn',
       description:
-        'Outils spécialisés groupés : sym_seed (aide Z3/angr légère), solve_constraints, inspect_heap, kernel_boot (QEMU-system, exige JEDI_PWN_NATIVE_EXEC=true), pwntools (fail-closed sans unshare en local, allowlist en remote), et remote_replay (allowlist JEDI_ALLOWED_REMOTE_HOSTS).',
+        'Outils spécialisés groupés : sym_seed (aide Z3/angr légère), solve_constraints, inspect_heap, kernel_boot (QEMU-system, exige JEDI_PWN_NATIVE_EXEC=true), et pwntools (fail-closed sans unshare en local, allowlist en remote).',
       inputSchema: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['sym_seed', 'solve_constraints', 'inspect_heap', 'kernel_boot', 'pwntools', 'remote_replay'],
+            enum: ['sym_seed', 'solve_constraints', 'inspect_heap', 'kernel_boot', 'pwntools'],
           },
           binaryPath: { type: 'string' },
           libcPath: { type: 'string' },
@@ -1643,8 +1723,7 @@ export function createJediMcpTools(ctx: {
           | 'solve_constraints'
           | 'inspect_heap'
           | 'kernel_boot'
-          | 'pwntools'
-          | 'remote_replay';
+          | 'pwntools';
 
         if (action === 'inspect_heap') {
           const binaryPath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
@@ -1723,34 +1802,6 @@ export function createJediMcpTools(ctx: {
             timeoutMs: readOptionalInt(args, 'timeoutMs', 1000, 120_000) ?? 20_000,
           });
           return { ok: boot.available, boot };
-        }
-
-        if (action === 'remote_replay') {
-          const remote = readRequiredString(args, 'remote', 512);
-          await assertRemoteEndpointAllowed(remote);
-          const res = await replayExploitRemote({
-            remote,
-            payload: readOptionalString(args, 'payload', 65_536),
-            payloadHex: readOptionalString(args, 'payloadHex', 131_072),
-            payloadBase64: readOptionalString(args, 'payloadBase64', 131_072),
-            expect: readOptionalString(args, 'expect', 256),
-            timeoutMs: readOptionalInt(args, 'timeoutMs', 500, 60_000) ?? 10_000,
-          });
-          const evidence = ledger.record({
-            tool: 'jedi_symbolic_and_pwn:remote_replay',
-            command: `remote_replay ${remote}`,
-            stdout: res.output ?? '',
-            stderr: res.error ?? '',
-            extraText: `connected=${String(res.connected)} matched=${String(res.matchedExpect)}`,
-            exitCode: res.connected ? 0 : 1,
-            networkIsolated: false,
-          });
-          return {
-            ok: res.connected,
-            evidenceId: evidence.id,
-            outputSha256: evidence.outputSha256,
-            result: res,
-          };
         }
 
         // action === 'pwntools'
@@ -2066,26 +2117,12 @@ export function createJediMcpTools(ctx: {
 
         const exec = async () => {
           if (action === 'web_probe') {
-            const sourceCode = await fs.readFile(filePath, 'utf8');
-            const language = normalizeSourceLang(rawLang === 'binary' ? undefined : rawLang, filePath, sourceCode);
-            const report = await probeWebRoutesInSandbox({
-              language,
-              sourceCode,
-              fileName: path.basename(filePath),
-              timeoutMs: readOptionalInt(args, 'timeoutMs', 1000, 30_000) ?? 10_000,
-            });
-            const evidence = ledger.record({
-              tool: 'jedi_audit_and_verify:web_probe',
-              command: `web-probe ${path.basename(filePath)}`,
-              stdout: JSON.stringify(report ?? {}),
-              exitCode: report ? 0 : 1,
-              networkIsolated: isSandboxNetworkIsolationEnabled(),
-            });
             return {
-              ok: Boolean(report),
-              evidenceId: evidence.id,
-              outputSha256: evidence.outputSha256,
-              report: report ?? { note: 'Aucune route web détectée ou langage non bootable.' },
+              ok: false,
+              removed: true,
+              report: {
+                note: 'L’action web_probe (webApiSandbox) a été retirée du noyau léger Jedi-REA.',
+              },
             };
           }
 
@@ -2238,6 +2275,7 @@ export function createJediMcpTools(ctx: {
             enum: [
               'search',
               'catalog',
+              'profiles',
               'import_md',
               'list_runs',
               'export_trajectories',
@@ -2250,6 +2288,10 @@ export function createJediMcpTools(ctx: {
           subdomain: {
             type: 'string',
             description: 'Filtre exact par sous-domaine (skills) : équivaut à un tag obligatoire.',
+          },
+          profile: {
+            type: 'string',
+            description: 'Profil défensif de skills (re-core, android-mobile, windows-dfir, appsec-defense, infra-soc-defense, ot-ai-defense, full-defensive).',
           },
           limit: { type: 'integer', minimum: 1, maximum: 300 },
           filePath: { type: 'string' },
@@ -2266,12 +2308,13 @@ export function createJediMcpTools(ctx: {
       handler: async (args) => {
         assertNoUnknownKeys(
           args,
-          new Set(['action', 'query', 'category', 'subdomain', 'limit', 'filePath', 'tags', 'sessionId']),
+          new Set(['action', 'query', 'category', 'subdomain', 'profile', 'limit', 'filePath', 'tags', 'sessionId']),
           'jedi_knowledge',
         );
         const action = readRequiredString(args, 'action', 32) as
           | 'search'
           | 'catalog'
+          | 'profiles'
           | 'import_md'
           | 'list_runs'
           | 'export_trajectories'
@@ -2300,6 +2343,16 @@ export function createJediMcpTools(ctx: {
               pivotRule: p.pivotRule ?? null,
               skillFile: `.opencode/skills/jedi-re/playbooks/${p.id}.md`,
             })),
+          };
+        }
+        if (action === 'profiles') {
+          const selected = readOptionalString(args, 'profile', 64);
+          const resolved = selected ? resolveSkillProfileSubdomains([selected]) : null;
+          return {
+            ok: true,
+            profiles: CYBER_SKILL_PROFILES,
+            ...(resolved ? { resolved } : {}),
+            note: 'Les sous-domaines offensifs purs (red-teaming, red-team, penetration-testing) sont exclus de tous les profils défensifs.',
           };
         }
         if (action === 'list_evidence') {
@@ -2366,8 +2419,9 @@ export function createJediMcpTools(ctx: {
         // consultables dès le début pour que l'agent choisisse ses skills.
         const isSkillSearch = (category || '').trim().toLowerCase() === 'cyber-skill';
         const session = isSkillSearch ? resolveTriageSession(sessionId) : assertRagAllowed(sessionId);
+        const expanded = isSkillSearch ? expandBilingualReQuery(query) : { original: query, expanded: query, addedTerms: [] as string[] };
         const hits = kb.search({
-          query,
+          query: expanded.expanded,
           category,
           tags: searchTags,
           limit,
@@ -2384,6 +2438,7 @@ export function createJediMcpTools(ctx: {
           sessionId: session?.id ?? null,
           totalEntries: kb.count(),
           ragLocked: session ? session.method === 'A' && session.phase === 'trust_mapping' : null,
+          ...(expanded.addedTerms.length > 0 ? { expandedQueryTerms: expanded.addedTerms } : {}),
           hits,
           fpFnHints,
           ragReminder: isSkillSearch
@@ -4073,6 +4128,419 @@ export function createJediMcpTools(ctx: {
                   'Une seule zone déclarée : pensez à vérifier que vos passes ont réellement couvert des zones distinctes.',
               }
             : {}),
+        };
+      },
+    },
+
+    {
+      name: 'jedi_inspect_dotnet',
+      description:
+        'Analyse statique pure (zéro exécution) d’un binaire Windows PE32/PE32+ et d’un assembly .NET/ECMA-335 : imports/delay-load/imphash, TLS callbacks, LoadConfig, certificats Authenticode, tables CLR, P/Invoke (ImplMap), chaînes #US et risques défensifs. Retient les tables volumineuses pour pagination via jedi_inspect_analysis_view.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string', description: 'Chemin du fichier PE / .NET à inspecter.' },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(['binaryPath']), 'jedi_inspect_dotnet');
+        const safePath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'binaire PE/.NET',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const raw = await fs.readFile(safePath);
+        const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+        const peDeep = inspectPeDeep(bytes);
+        const dotnet = peDeep.hasClrHeader ? inspectDotnetAssembly(bytes) : null;
+        const retained = getEvidenceViewStore().retain('jedi_inspect_dotnet', {
+          imports: peDeep.imports,
+          certificates: peDeep.certificates,
+          ...(dotnet
+            ? {
+                types: dotnet.types,
+                typeRefs: dotnet.typeRefs,
+                methods: dotnet.methods,
+                pInvokes: dotnet.pInvokes,
+                userStrings: dotnet.userStringsSample,
+                riskIndicators: dotnet.riskIndicators,
+              }
+            : {}),
+        });
+        const limitations = [
+          ...peDeep.limitations.map((m, i) => ({
+            id: `LIM-PE-${i + 1}`,
+            severity: 'partiel' as const,
+            whatWasDone: 'Inspection statique PE32/PE32+ pure TypeScript.',
+            whatCouldNotBeDone: m,
+            reason: m,
+          })),
+          ...(dotnet?.limitations ?? []).map((m, i) => ({
+            id: `LIM-DOTNET-${i + 1}`,
+            severity: 'partiel' as const,
+            whatWasDone: 'Inspection statique ECMA-335/.NET.',
+            whatCouldNotBeDone: m,
+            reason: m,
+          })),
+        ];
+        return buildReaEnvelope({
+          tool: 'jedi_inspect_dotnet',
+          platform: 'windows',
+          target: {
+            path: safePath,
+            sha256: peDeep.sha256,
+            format: dotnet?.isDotnet ? 'DOTNET_CIL' : peDeep.format,
+            sizeBytes: peDeep.sizeBytes,
+          },
+          evidence: [
+            {
+              evidenceId: retained.evidenceId,
+              level: 'E1',
+              kind: 'static_parse',
+              summary: dotnet?.isDotnet
+                ? `${peDeep.format} + .NET ${dotnet.runtimeVersion} (${dotnet.types.length} types, ${dotnet.methods.length} méthodes, ${dotnet.pInvokes.length} P/Invoke)`
+                : `${peDeep.format} natif (${peDeep.imports.length} DLL importées, ${peDeep.certificates.length} cert.)`,
+              reproducible: true,
+            },
+          ],
+          recoveredGraph: {
+            nodesCount: dotnet ? dotnet.types.length + dotnet.pInvokes.length : peDeep.imports.length,
+            edgesCount: dotnet ? dotnet.pInvokes.length + dotnet.assemblyRefs.length : peDeep.imports.reduce((a, d) => a + d.functions.length, 0),
+            summary: dotnet ? 'Types, dépendances managées et frontières P/Invoke.' : 'DLL importées, callbacks TLS et certificats PE.',
+          },
+          limitations,
+          unknowns: [...peDeep.unknowns, ...(dotnet?.unknowns ?? [])],
+          nextRecommendedSteps: [
+            {
+              tool: 'jedi_inspect_analysis_view',
+              target: retained.evidenceId,
+              reason: 'Paginer imports, types, méthodes, P/Invoke ou chaînes #US sans troncature.',
+            },
+          ],
+          retainedEvidenceId: retained.evidenceId,
+          data: {
+            pe: {
+              format: peDeep.format,
+              machineLabel: peDeep.machineLabel,
+              imageBase: peDeep.imageBase,
+              entryPointRva: peDeep.entryPointRva,
+              sectionCount: peDeep.sectionCount,
+              hasClrHeader: peDeep.hasClrHeader,
+              hasDotnetBundleMarker: peDeep.hasDotnetBundleMarker,
+              imphash: peDeep.imphash,
+              importDllCount: peDeep.imports.length,
+              tlsCallbackCount: peDeep.tls?.callbacks.length ?? 0,
+              loadConfig: peDeep.loadConfig,
+              unwindRangeCount: peDeep.unwindRangeCount,
+              certificateCount: peDeep.certificates.length,
+              overlaySize: peDeep.overlaySize,
+              mitigations: peDeep.mitigations,
+            },
+            dotnet: dotnet
+              ? {
+                  isDotnet: dotnet.isDotnet,
+                  runtimeVersion: dotnet.runtimeVersion,
+                  assemblyName: dotnet.assemblyName,
+                  assemblyRefs: dotnet.assemblyRefs.slice(0, 32),
+                  typeCount: dotnet.types.length,
+                  methodCount: dotnet.methods.length,
+                  pInvokeCount: dotnet.pInvokes.length,
+                  manifestResourcesCount: dotnet.manifestResources.length,
+                  riskSummaryCount: dotnet.riskIndicators.length,
+                  riskPreview: dotnet.riskIndicators.slice(0, 12),
+                }
+              : null,
+          },
+        });
+      },
+    },
+
+    {
+      name: 'jedi_inspect_android',
+      description:
+        'Analyse statique pure (zéro exécution) d’un package Android APK/AAB : inventaire ZIP, manifeste binaire AXML, permissions, composants exportés, signatures v1/v2/v3/v3.1, détection Flutter/RN/IL2CPP/Xamarin et inventaire natif lib/<abi>/*.so. Retient le détail complet pour pagination via jedi_inspect_analysis_view.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string', description: 'Chemin de l’APK ou AAB à inspecter.' },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(['binaryPath']), 'jedi_inspect_android');
+        const safePath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'package Android APK/AAB',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const raw = await fs.readFile(safePath);
+        const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+        const report = inspectAndroidPackage(bytes);
+        const retained = getEvidenceViewStore().retain('jedi_inspect_android', {
+          permissions: report.manifest.permissions,
+          components: report.manifest.components,
+          exportedComponents: report.manifest.exportedComponents,
+          dexFiles: report.dexFiles,
+          nativeLibraries: report.nativeLibraries,
+          riskFindings: report.riskFindings,
+        });
+        const nextSteps = [
+          {
+            tool: 'jedi_inspect_analysis_view',
+            target: retained.evidenceId,
+            reason: 'Paginer permissions, composants exportés, DEX et bibliothèques natives.',
+          },
+          ...(report.nativeLibraries.length > 0
+            ? [
+                {
+                  tool: 'jedi_triage_binary',
+                  target: report.nativeLibraries[0].path,
+                  reason: 'Extraire et auditer les bibliothèques natives .so via le pipeline Linux ELF.',
+                },
+              ]
+            : []),
+        ];
+        return buildReaEnvelope({
+          tool: 'jedi_inspect_android',
+          platform: 'android',
+          target: {
+            path: safePath,
+            sha256: report.sha256,
+            format: report.format,
+            sizeBytes: report.sizeBytes,
+          },
+          evidence: [
+            {
+              evidenceId: retained.evidenceId,
+              level: 'E1',
+              kind: 'static_parse',
+              summary: `${report.format} ${report.manifest.packageName ?? '(package inconnu)'} — ${report.manifest.components.length} composants (${report.manifest.exportedComponents.length} exportés), ${report.dexFiles.length} DEX, ${report.nativeLibraries.length} .so, signatures=[${report.signatures.schemesDetected.join(',') || 'aucune'}]`,
+              reproducible: true,
+            },
+          ],
+          recoveredGraph: {
+            nodesCount: report.manifest.components.length + report.nativeLibraries.length,
+            edgesCount: report.manifest.exportedComponents.length + report.nativeLibraries.length,
+            summary: 'Surface des composants Android exportés et bibliothèques natives JNI.',
+          },
+          limitations: report.limitations.map((m, i) => ({
+            id: `LIM-ANDROID-${i + 1}`,
+            severity: 'partiel' as const,
+            whatWasDone: 'Inspection statique ZIP/AXML/APK-Sig pure TypeScript.',
+            whatCouldNotBeDone: m,
+            reason: m,
+          })),
+          unknowns: report.unknowns,
+          nextRecommendedSteps: nextSteps,
+          retainedEvidenceId: retained.evidenceId,
+          data: {
+            entryCount: report.entryCount,
+            detectedStacks: report.detectedStacks,
+            signatures: report.signatures,
+            dexCount: report.dexFiles.length,
+            nativeLibCount: report.nativeLibraries.length,
+            manifest: {
+              parsed: report.manifest.parsed,
+              packageName: report.manifest.packageName,
+              versionName: report.manifest.versionName,
+              versionCode: report.manifest.versionCode,
+              minSdk: report.manifest.minSdk,
+              targetSdk: report.manifest.targetSdk,
+              debuggable: report.manifest.debuggable,
+              allowBackup: report.manifest.allowBackup,
+              usesCleartextTraffic: report.manifest.usesCleartextTraffic,
+              permissionCount: report.manifest.permissions.length,
+              componentCount: report.manifest.components.length,
+              exportedCount: report.manifest.exportedComponents.length,
+            },
+            riskFindingsPreview: report.riskFindings.slice(0, 12),
+          },
+        });
+      },
+    },
+
+    {
+      name: 'jedi_inspect_dfir',
+      description:
+        'Analyse statique pure (zéro exécution) d’artefacts DFIR, paquets Linux et métadonnées de runtimes mobiles : Windows EVTX, Prefetch (.pf SCCA/MAM), raccourcis .lnk, paquets Debian (.deb), métadonnées Go buildinfo, Rust cargo-auditable (.dep-v0), Unity IL2CPP global-metadata.dat et Flutter/Dart AOT libapp.so. Retient les sections volumineuses pour pagination via jedi_inspect_analysis_view.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          binaryPath: { type: 'string', description: 'Chemin de l’artefact DFIR, paquet .deb, binaire Go/Rust ou runtime mobile à inspecter.' },
+        },
+        required: ['binaryPath'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(['binaryPath']), 'jedi_inspect_dfir');
+        const safePath = assertSafeInputPath(readRequiredString(args, 'binaryPath', 4096), {
+          label: 'artefact DFIR / runtime',
+          mustExist: true,
+          mustBeFile: true,
+        });
+        const raw = await fs.readFile(safePath);
+        const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+
+        const dfir = inspectDfirArtifact(bytes);
+        if (dfir.kind !== 'unknown') {
+          const d = dfir.details;
+          const retained = getEvidenceViewStore().retain('jedi_inspect_dfir', {
+            details: [d],
+            ...(Array.isArray(d.chunks) ? { chunks: d.chunks } : {}),
+            ...(Array.isArray(d.members) ? { members: d.members } : {}),
+            ...(Array.isArray(d.pathHints) ? { pathHints: d.pathHints } : {}),
+            ...(Array.isArray(d.dependenciesPreview) ? { dependencies: d.dependenciesPreview } : {}),
+            ...(Array.isArray(d.auditablePackages) ? { auditablePackages: d.auditablePackages } : {}),
+          });
+          return buildReaEnvelope({
+            tool: 'jedi_inspect_dfir',
+            platform: dfir.platform === 'windows' ? 'windows' : dfir.platform === 'linux' ? 'linux' : 'unknown',
+            target: {
+              path: safePath,
+              sha256: dfir.sha256,
+              format: dfir.kind.toUpperCase(),
+              sizeBytes: dfir.sizeBytes,
+            },
+            evidence: [
+              {
+                evidenceId: retained.evidenceId,
+                level: 'E1',
+                kind: 'static_parse',
+                summary: dfir.summary,
+                reproducible: true,
+              },
+            ],
+            limitations: dfir.limitations.map((m, i) => ({
+              id: `LIM-DFIR-${i + 1}`,
+              severity: 'partiel' as const,
+              whatWasDone: 'Inspection statique pure TypeScript DFIR / paquet / métadonnées.',
+              whatCouldNotBeDone: m,
+              reason: m,
+            })),
+            unknowns: dfir.unknowns,
+            nextRecommendedSteps: [
+              {
+                tool: 'jedi_inspect_analysis_view',
+                target: retained.evidenceId,
+                reason: 'Paginer les chunks, membres, dépendances ou indices extraits.',
+              },
+            ],
+            retainedEvidenceId: retained.evidenceId,
+            data: {
+              kind: dfir.kind,
+              summary: dfir.summary,
+              details: dfir.details,
+            },
+          });
+        }
+
+        const mobile = inspectMobileRuntimeArtifact(bytes);
+        const retained = getEvidenceViewStore().retain('jedi_inspect_dfir', {
+          details: [mobile.details],
+          ...(Array.isArray(mobile.details.sections) ? { sections: mobile.details.sections } : {}),
+        });
+        const isMobile = mobile.kind !== 'unknown';
+        return buildReaEnvelope({
+          tool: 'jedi_inspect_dfir',
+          platform: isMobile ? 'android' : 'unknown',
+          target: {
+            path: safePath,
+            sha256: mobile.sha256,
+            format: isMobile ? mobile.kind.toUpperCase() : 'UNKNOWN',
+            sizeBytes: mobile.sizeBytes,
+          },
+          evidence: [
+            {
+              evidenceId: retained.evidenceId,
+              level: 'E1',
+              kind: 'static_parse',
+              summary: mobile.summary,
+              reproducible: true,
+            },
+          ],
+          limitations: mobile.limitations.map((m, i) => ({
+            id: `LIM-DFIR-${i + 1}`,
+            severity: 'partiel' as const,
+            whatWasDone: 'Inspection statique pure TypeScript DFIR / runtime mobile.',
+            whatCouldNotBeDone: m,
+            reason: m,
+          })),
+          unknowns: [
+            ...mobile.unknowns,
+            ...(!isMobile ? ['Format non reconnu par les lecteurs DFIR, Go/Rust, .deb, IL2CPP ou Flutter/Dart AOT.'] : []),
+          ],
+          nextRecommendedSteps: isMobile
+            ? [
+                {
+                  tool: 'jedi_inspect_analysis_view',
+                  target: retained.evidenceId,
+                  reason: 'Paginer les sections du runtime mobile détecté.',
+                },
+              ]
+            : [
+                {
+                  tool: 'jedi_triage_binary',
+                  target: safePath,
+                  reason: 'Basculer vers le triage binaire générique (ELF/PE/strings).',
+                },
+              ],
+          retainedEvidenceId: retained.evidenceId,
+          data: {
+            kind: mobile.kind,
+            summary: mobile.summary,
+            details: mobile.details,
+          },
+        });
+      },
+    },
+
+    {
+      name: 'jedi_inspect_analysis_view',
+      description:
+        'Pagine une évidence retenue (façon inspect_analysis_view de morluto/rea) sans relancer l’analyse : idéal pour consulter types, méthodes, P/Invoke, imports PE, composants Android ou listes volumineuses sans troncature MCP.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          evidenceId: { type: 'string', description: 'Identifiant ev_... retourné dans retainedEvidenceId.' },
+          facet: { type: 'string', description: 'Section à paginer (ex: imports, types, methods, pInvokes, components, nativeLibraries).' },
+          offset: { type: 'integer', minimum: 0 },
+          limit: { type: 'integer', minimum: 1, maximum: 500 },
+          filter: { type: 'string', description: 'Filtre texte optionnel (lignes JSON contenant cette sous-chaîne).' },
+        },
+        required: ['evidenceId', 'facet'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(['evidenceId', 'facet', 'offset', 'limit', 'filter']), 'jedi_inspect_analysis_view');
+        const page = getEvidenceViewStore().page({
+          evidenceId: readRequiredString(args, 'evidenceId', 64),
+          facet: readRequiredString(args, 'facet', 64),
+          offset: readOptionalInt(args, 'offset', 0, 10_000_000),
+          limit: readOptionalInt(args, 'limit', 1, 500),
+          filter: readOptionalString(args, 'filter', 200),
+        });
+        return { ok: true, ...page };
+      },
+    },
+
+    {
+      name: 'jedi_inspect_analysis_settings',
+      description:
+        'Expose l’inventaire centralisé des limites actives (budgets MCP, artefacts, rétention d’évidence, timeouts Ghidra/objdump/Wine) et l’état du store de pagination.',
+      inputSchema: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        assertNoUnknownKeys(args, new Set(), 'jedi_inspect_analysis_settings');
+        return {
+          ok: true,
+          limits: resolveActiveLimits(),
+          retainedEvidence: getEvidenceViewStore().stats(),
         };
       },
     },

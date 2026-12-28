@@ -11,7 +11,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REFERENCE_PATH = path.join(ROOT, 'REFERENCE.md');
 const TOOLS_FILE = 'mcp/tools.ts';
 const CLI_FILE = 'cli/jedi.ts';
-const ROUTE_FILES = ['server.ts', 'server/atlasRoutes.ts', 'server/webApiSandbox.ts'];
+const ROUTE_FILES = ['server.ts'];
 
 function fail(message) {
   console.error(`generate-reference: ${message}`);

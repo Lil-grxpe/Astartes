@@ -27,12 +27,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    cpus: 2.0
-    mem_limit: 4g
-    pids_limit: 512
+    cpus: 1.5
+    mem_limit: 2g
+    pids_limit: 256
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=1g
+      - /tmp:rw,nosuid,nodev,size=512m
 
+  # Worker léger par défaut (ELF/PE statique, binutils, gdb, strace, yara, 7z)
   jedi-worker:
     build:
       context: ./worker
@@ -42,9 +43,41 @@ services:
     environment:
       JEDI_CONTROL_URL: http://jedi-control:3000
       JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-worker}"
-      JEDI_WORKER_NAME: ${JEDI_WORKER_NAME:-jedi-heavy-worker-docker}
-      FIRECRAWL_API_URL: http://firecrawl:3002
+      JEDI_WORKER_NAME: ${JEDI_WORKER_NAME:-jedi-worker-lean}
+      JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
+      JEDI_MAX_ARTIFACT_MB: "${JEDI_MAX_ARTIFACT_MB:-${JEDI_MAX_UPLOAD_MB:-1024}}"
+    depends_on:
+      jedi-control:
+        condition: service_healthy
+    networks:
+      - jedi-net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1.0
+    mem_limit: 1g
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m
+
+  # Worker lourd optionnel (--profile heavy : Ghidra, JADX, apktool, Wine, Go, Rust, QEMU)
+  jedi-heavy-worker:
+    profiles: ["heavy"]
+    build:
+      context: ./worker
+      dockerfile: Dockerfile.heavy
+      args:
+        GHIDRA_SHA256: "${GHIDRA_SHA256:-}"
+        JADX_SHA256: "${JADX_SHA256:-}"
+    container_name: jedi-heavy-worker
+    restart: unless-stopped
+    environment:
+      JEDI_CONTROL_URL: http://jedi-control:3000
+      JEDI_WORKER_TOKEN: "${JEDI_WORKER_TOKEN:?JEDI_WORKER_TOKEN requis pour demarrer jedi-heavy-worker}"
+      JEDI_WORKER_NAME: ${JEDI_HEAVY_WORKER_NAME:-jedi-heavy-worker-docker}
       GHIDRA_HOME: /opt/ghidra
+      JADX_HOME: /opt/jadx
       JEDI_GHIDRA_TIMEOUT_MS: "${JEDI_GHIDRA_TIMEOUT_MS:-600000}"
       JEDI_WINE_TIMEOUT_MS: "${JEDI_WINE_TIMEOUT_MS:-120000}"
       JEDI_PE_EXTRACT_TIMEOUT_MS: "${JEDI_PE_EXTRACT_TIMEOUT_MS:-300000}"
@@ -52,8 +85,6 @@ services:
     depends_on:
       jedi-control:
         condition: service_healthy
-      firecrawl:
-        condition: service_started
     networks:
       - jedi-net
     cap_drop:
@@ -64,8 +95,9 @@ services:
     mem_limit: 4g
     pids_limit: 512
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=1g
+      - /tmp:rw,nosuid,nodev,size=2g
 
+  # Worker pwn/kernel isolé (--profile pwn)
   jedi-pwn-worker:
     profiles: ["pwn"]
     build:
@@ -87,7 +119,7 @@ services:
     depends_on:
       jedi-control:
         condition: service_healthy
-    # Réseau strictement interne : aucune sortie Internet ni accès à Firecrawl/Redis.
+    # Réseau strictement interne : aucune sortie Internet.
     networks:
       - pwn-control
     read_only: true
@@ -98,7 +130,6 @@ services:
       - SYS_PTRACE
     security_opt:
       - no-new-privileges:true
-      # Profil seccomp par défaut Docker conservé (ptrace autorisé via CAP_SYS_PTRACE).
     cpus: "${JEDI_PWN_CPU_LIMIT:-2.0}"
     mem_limit: "${JEDI_PWN_MEM_LIMIT:-4g}"
     pids_limit: ${JEDI_PWN_PIDS_LIMIT:-256}
@@ -112,82 +143,12 @@ services:
       - /var/tmp:rw,nosuid,nodev,size=512m
       - /home/jedi:rw,nosuid,nodev,size=256m
 
-  firecrawl:
-    image: ${FIRECRAWL_IMAGE:-ghcr.io/firecrawl/firecrawl:latest}
-    container_name: jedi-firecrawl
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:3002:3002"
-    environment:
-      PORT: 3002
-      HOST: 0.0.0.0
-      REDIS_URL: redis://firecrawl-redis:6379
-      REDIS_RATE_LIMIT_URL: redis://firecrawl-redis:6379
-      PLAYWRIGHT_MICROSERVICE_URL: http://playwright-service:3000/html
-      USE_DB_AUTHENTICATION: "${FIRECRAWL_USE_DB_AUTH:-true}"
-    networks:
-      - jedi-net
-      - firecrawl-internal
-      - playwright-net
-    depends_on:
-      firecrawl-redis:
-        condition: service_healthy
-      playwright-service:
-        condition: service_started
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    cpus: 1.5
-    mem_limit: 2g
-    pids_limit: 256
-
-  playwright-service:
-    image: ${FIRECRAWL_PLAYWRIGHT_IMAGE:-ghcr.io/firecrawl/playwright-service:latest}
-    container_name: jedi-firecrawl-playwright
-    restart: unless-stopped
-    environment:
-      PORT: 3000
-    networks:
-      - playwright-net
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    cpus: 1.0
-    mem_limit: 1g
-    pids_limit: 256
-
-  firecrawl-redis:
-    image: redis:7-alpine
-    container_name: jedi-firecrawl-redis
-    restart: unless-stopped
-    networks:
-      - firecrawl-internal
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    cpus: 0.5
-    mem_limit: 256m
-    pids_limit: 64
-
 networks:
   jedi-net:
     driver: bridge
   pwn-control:
     driver: bridge
     internal: true
-  firecrawl-internal:
-    driver: bridge
-    internal: true
-  playwright-net:
-    driver: bridge
 
 volumes:
   jedi-store:

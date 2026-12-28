@@ -277,6 +277,15 @@ export function parseSkillFrontmatter(frontmatterText: string): Record<string, s
       const rest = keyMatch[2].trim();
       if (!rest) {
         currentList = [];
+      } else if (/^[>|][+-]?$/.test(rest)) {
+        // YAML folded/literal multi-line block scalar (avoid leaking '>' or '|' into description)
+        scalarLines = [];
+      } else if (rest.startsWith('[') && rest.endsWith(']')) {
+        currentList = rest
+          .slice(1, -1)
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean);
       } else if (rest.startsWith("'") || rest.startsWith('"')) {
         openQuote = rest[0] as "'" | '"';
         scalarLines = [rest];

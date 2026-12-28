@@ -48,12 +48,7 @@ import {
   extractTrajectoriesFromRuns,
   loadEvalSuiteFromDirectory,
 } from '../server/reTrajectoryEval.ts';
-import { replayExploitRemote } from '../server/remoteTarget.ts';
-import { runExploitChainProof } from '../server/solveOrchestrator.ts';
-import { probeWebRoutesInSandbox } from '../server/webApiSandbox.ts';
-import { emulateLinuxElfInSandbox } from '../src/utils/cpuEmulator.ts';
 import { getJediStore } from '../server/storage.ts';
-import { researchToolsForTarget } from '../server/toolResearcher.ts';
 import type { AuditProfile, SupportedLanguage } from '../src/types/audit.ts';
 import { detectLanguageFromCode, formatBugReportMarkdown } from '../src/utils/auditLogic.ts';
 import { formatJUnitXmlReport, formatReproducerScript, formatSarifReport } from '../src/utils/exportFormats.ts';
@@ -127,9 +122,6 @@ COMMANDES:
        [--mode local|gdb|remote] [--host h] [--port p]
   solve <script.py> [--kind z3|angr|custom] Résout des contraintes symboliques dans le sandbox Python
   ghidra <binaire> [--fn f] [--rename "addr=nom"]  Ghidra Headless enrichi avec cache projet persistant
-  remote <host:port|ssh://...> [--file payload|--payload "..."] [--expect "regex"]  Rejeu distant TCP/SSH
-  solve-chain <binaire>                   Preuve de chaîne d'exploitation (triage → gdb → gadgets → scripts → preuve)
-       [--mode stdin|argv] [--input "..."] [--remote host:port] [--expect ...] [--run-script] [--z3]
   kernel <fichier .ko|vmlinux|bzImage>    Analyse module/noyau + boot QEMU-system optionnel (--boot --image/--initrd)
   heap <binaire> [--libc path]            Inspecte l'allocateur glibc/musl (tcache, safe-linking, hooks, FSOP)
   afl-fuzz <binaire> [--duration 15]      [M1] Fuzzing guidé par couverture AFL++ (--qemu, --file-arg, --triage, --detect)
@@ -153,12 +145,12 @@ COMMANDES:
                                           --catalog : liste les skills indexés, --subdomain/--tags : filtres exacts)
   re-eval [--export out.jsonl] [--suite-dir dir] [--all]
                                           Exporte les trajectoires pocVerified (JSONL) et évalue contre FuzzingBrain/OSS-Fuzz
-  emulate-elf <binaire> [--stdin s]       Émulation Linux syscall-level x86/x86-64 (sans noyau) + journal
-  web-probe <fichier> [--timeout ms]      Sondes web avancées (SQLi/SSTI/SSRF/JWT/CORS/race/traversal)
   runs [--limit 15]                       Liste les campagnes persistées dans SQLite WAL
   corpus                                  Affiche les statistiques du corpus de fuzzing continu (CAS)
   blackboard [--project id] [--node f.json|json] [--edge f.json] [--query texte] [--neighbors id [--depth n]] [--export out.json] [--import in.json] [--summary] [--remove]
                                            Graphe d'état partagé entre agents (nœuds/arêtes typés + provenance) persisté dans SQLite
+  setup --client claude|cursor|opencode|codex [--write] [--out path]
+                                          Génère la configuration MCP Jedi-REA prête à coller (dry-run par défaut)
 `);
 }
 
@@ -397,48 +389,8 @@ async function main(): Promise<void> {
   }
 
   if (command === 'research-tools') {
-    const filePath = positional[0];
-    const fnName = String(flags.fn ?? 'target');
-    if (!filePath) {
-      console.error('Usage: npm run cli -- research-tools <fichier> --fn <symbole> [--binary] [--install]');
-      process.exitCode = 1;
-      return;
-    }
-    const resolved = path.resolve(filePath);
-    const isBinary = Boolean(flags.binary);
-    const sourceCode = isBinary ? '' : fs.readFileSync(resolved, 'utf8');
-    const language: SupportedLanguage = isBinary
-      ? 'binary'
-      : inferLang(filePath, sourceCode, typeof flags.lang === 'string' ? flags.lang : undefined);
-
-    const binaryInspection = isBinary
-      ? await inspectAndSliceElfBinary({
-          binaryPath: resolved,
-          fileName: path.basename(resolved),
-          targetSymbols: [fnName],
-        })
-      : undefined;
-
-    const report = await researchToolsForTarget({
-      providerId: typeof flags['subagent-provider'] === 'string' ? flags['subagent-provider'] : 'google',
-      modelId: typeof flags['subagent-model'] === 'string' ? flags['subagent-model'] : 'gemini-4-hydrogen',
-      language,
-      targetFunction: fnName,
-      suspicionNotes: typeof flags.notes === 'string' ? flags.notes : '',
-      binaryInspection,
-      offlineOnly: Boolean(flags.offline),
-    });
-
-    if (flags.install) {
-      const toolsDir = path.join(getJediStore().baseDir, 'sandbox-tools', `cli-${Date.now()}`);
-      report.recommendedTools = await provisionSandboxTools({
-        toolsDir,
-        recommendations: report.recommendedTools,
-        allowNetworkInstall: !flags.offline,
-      });
-    }
-
-    console.log(JSON.stringify(report, null, 2));
+    console.error('La commande research-tools (Firecrawl/web externe) a été retirée du noyau léger Jedi-REA.');
+    process.exitCode = 1;
     return;
   }
 
@@ -658,65 +610,6 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (command === 'remote') {
-    const remote = positional[0];
-    if (!remote) {
-      console.error('Usage: npm run cli -- remote <host:port|ssh://user@host:port> [--file payload] [--payload "..."] [--hex ...] [--b64 ...] [--expect regex] [--timeout ms]');
-      process.exitCode = 1;
-      return;
-    }
-    const payload =
-      typeof flags.file === 'string'
-        ? fs.readFileSync(path.resolve(flags.file))
-        : typeof flags.payload === 'string'
-          ? flags.payload
-          : undefined;
-    const res = await replayExploitRemote({
-      remote,
-      payload,
-      payloadHex: typeof flags.hex === 'string' ? flags.hex : undefined,
-      payloadBase64: typeof flags.b64 === 'string' ? flags.b64 : undefined,
-      expect: typeof flags.expect === 'string' ? flags.expect : undefined,
-      timeoutMs: typeof flags.timeout === 'string' ? Number(flags.timeout) : undefined,
-      sshUser: typeof flags['ssh-user'] === 'string' ? flags['ssh-user'] : undefined,
-      sshKeyPath: typeof flags['ssh-key'] === 'string' ? path.resolve(flags['ssh-key']) : undefined,
-      sshCommand: typeof flags['ssh-cmd'] === 'string' ? flags['ssh-cmd'] : undefined,
-    });
-    console.log(JSON.stringify(res, null, 2));
-    if (!res.connected) process.exitCode = 1;
-    return;
-  }
-
-  if (command === 'solve-chain') {
-    const filePath = positional[0];
-    if (!filePath) {
-      console.error('Usage: npm run cli -- solve-chain <binaire> [--mode stdin|argv] [--input "..."] [--remote host:port] [--expect ...] [--run-script] [--z3]');
-      process.exitCode = 1;
-      return;
-    }
-    let input: string | undefined;
-    if (typeof flags['input-file'] === 'string') input = fs.readFileSync(path.resolve(flags['input-file']), 'utf8');
-    else if (typeof flags.input === 'string') input = flags.input;
-    const report = await runExploitChainProof({
-      binaryPath: filePath,
-      mode: flags.mode === 'argv' ? 'argv' : 'stdin',
-      input,
-      cyclicLength: typeof flags.len === 'string' ? Number(flags.len) : undefined,
-      remote: typeof flags.remote === 'string' ? flags.remote : undefined,
-      expect: typeof flags.expect === 'string' ? flags.expect : undefined,
-      timeoutMs: typeof flags.timeout === 'string' ? Number(flags.timeout) : undefined,
-      maxGadgets: typeof flags['max-gadgets'] === 'string' ? Number(flags['max-gadgets']) : undefined,
-      executePwntools: Boolean(flags['run-script']),
-      executeZ3: Boolean(flags.z3),
-      sshUser: typeof flags['ssh-user'] === 'string' ? flags['ssh-user'] : undefined,
-      sshKeyPath: typeof flags['ssh-key'] === 'string' ? path.resolve(flags['ssh-key']) : undefined,
-      sshCommand: typeof flags['ssh-cmd'] === 'string' ? flags['ssh-cmd'] : undefined,
-    });
-    console.log(JSON.stringify(report, null, 2));
-    if (report.verdict === 'gdb_unavailable' || report.verdict === 'no_crash') process.exitCode = 1;
-    return;
-  }
-
   if (command === 'kernel') {
     const filePath = positional[0];
     if (!filePath) {
@@ -751,49 +644,6 @@ async function main(): Promise<void> {
       libcPath: typeof flags.libc === 'string' ? path.resolve(flags.libc) : undefined,
     });
     console.log(JSON.stringify(report, null, 2));
-    return;
-  }
-
-  if (command === 'emulate-elf') {
-    const filePath = positional[0];
-    if (!filePath) {
-      console.error('Usage: npm run cli -- emulate-elf <binaire> [--stdin "..."] [--hex ...] [--argv "a b"] [--max-steps n]');
-      process.exitCode = 1;
-      return;
-    }
-    const bytes = fs.readFileSync(path.resolve(filePath));
-    const stdinVal =
-      typeof flags.hex === 'string'
-        ? new Uint8Array(Buffer.from(flags.hex.replace(/^0x|\\x|\s/g, ''), 'hex'))
-        : String(flags.stdin ?? '');
-    const res = emulateLinuxElfInSandbox(new Uint8Array(bytes), {
-      argv: [path.basename(filePath), ...(typeof flags.argv === 'string' ? flags.argv.split(/\s+/).filter(Boolean) : [])],
-      stdin: stdinVal,
-      maxSteps: typeof flags['max-steps'] === 'string' ? Number(flags['max-steps']) : undefined,
-    });
-    console.log(JSON.stringify(res, null, 2));
-    if (res.stopReason === 'unsupported_elf' || res.exitCode !== 0) process.exitCode = 1;
-    return;
-  }
-
-  if (command === 'web-probe') {
-    const filePath = positional[0];
-    if (!filePath) {
-      console.error('Usage: npm run cli -- web-probe <fichier> [--timeout ms]');
-      process.exitCode = 1;
-      return;
-    }
-    const resolved = path.resolve(filePath);
-    const sourceCode = fs.readFileSync(resolved, 'utf8');
-    const language = inferLang(filePath, sourceCode, typeof flags.lang === 'string' ? flags.lang : undefined);
-    const report = await probeWebRoutesInSandbox({
-      language,
-      sourceCode,
-      fileName: path.basename(resolved),
-      timeoutMs: typeof flags.timeout === 'string' ? Number(flags.timeout) : undefined,
-    });
-    console.log(JSON.stringify(report ?? { error: 'Aucune route web détectée ou langage non bootable.' }, null, 2));
-    if (!report) process.exitCode = 1;
     return;
   }
 
@@ -1195,6 +1045,96 @@ async function main(): Promise<void> {
     const loaded = typeof flags['suite-dir'] === 'string' ? loadEvalSuiteFromDirectory(flags['suite-dir']) : [];
     const summary = evaluateTrajectoriesAgainstSuite(trajectories, loaded.length > 0 ? loaded : BUILTIN_EVAL_CASES);
     console.log(JSON.stringify({ trajectoriesCount: trajectories.length, ...summary }, null, 2));
+    return;
+  }
+
+  if (command === 'setup') {
+    const clientRaw = String(flags.client || 'opencode').trim().toLowerCase();
+    const supportedClients = ['claude', 'cursor', 'opencode', 'codex'] as const;
+    if (!supportedClients.includes(clientRaw as (typeof supportedClients)[number])) {
+      console.error(`Client MCP non supporté : ${clientRaw}. Valeurs : ${supportedClients.join(', ')}`);
+      process.exitCode = 1;
+      return;
+    }
+    const client = clientRaw as (typeof supportedClients)[number];
+    const repoRoot = process.cwd();
+    const launcher = path.join(repoRoot, 'mcp', 'launch.mjs');
+    const env = { JEDI_MCP_MAX_OUTPUT_BYTES: '49152' };
+    const defaultPaths: Record<(typeof supportedClients)[number], string> = {
+      claude: path.join(process.env.HOME || '~', '.config', 'Claude', 'claude_desktop_config.json'),
+      cursor: path.join(repoRoot, '.cursor', 'mcp.json'),
+      opencode: path.join(repoRoot, 'opencode.json'),
+      codex: path.join(process.env.HOME || '~', '.codex', 'config.toml'),
+    };
+    const targetPath = typeof flags.out === 'string' ? path.resolve(flags.out) : defaultPaths[client];
+
+    let rendered: string;
+    if (client === 'opencode') {
+      rendered = JSON.stringify(
+        {
+          $schema: 'https://opencode.ai/config.json',
+          mcp: {
+            jedi: {
+              type: 'local',
+              command: ['node', launcher],
+              enabled: true,
+              environment: env,
+            },
+          },
+        },
+        null,
+        2,
+      );
+    } else if (client === 'codex') {
+      rendered = [
+        '[mcp_servers.jedi]',
+        'command = "node"',
+        `args = [${JSON.stringify(launcher)}]`,
+        '',
+        '[mcp_servers.jedi.env]',
+        'JEDI_MCP_MAX_OUTPUT_BYTES = "49152"',
+      ].join('\n');
+    } else {
+      rendered = JSON.stringify(
+        {
+          mcpServers: {
+            jedi: {
+              command: 'node',
+              args: [launcher],
+              env,
+            },
+          },
+        },
+        null,
+        2,
+      );
+    }
+
+    if (flags.write) {
+      if (fs.existsSync(targetPath) && !flags.force) {
+        console.error(`Refus d'écraser ${targetPath} sans --force. Lance sans --write pour prévisualiser.`);
+        process.exitCode = 1;
+        return;
+      }
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.writeFileSync(targetPath, `${rendered}\n`, 'utf8');
+      console.log(JSON.stringify({ client, wrote: true, targetPath, launcher }, null, 2));
+      return;
+    }
+
+    console.log(
+      JSON.stringify(
+        {
+          client,
+          wrote: false,
+          suggestedPath: targetPath,
+          hint: 'Ajoute --write (et --force si le fichier existe) pour écrire ce fichier.',
+          config: client === 'codex' ? rendered : JSON.parse(rendered),
+        },
+        null,
+        2,
+      ),
+    );
     return;
   }
 

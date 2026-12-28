@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Démarre toute la pile Jedi : conteneurs Docker (Firecrawl, workers) + API.
+# Démarre la pile Jedi-REA : noyau léger par défaut (+ profils optionnels heavy / pwn) + API.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -8,6 +8,28 @@ RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}/jedi"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/jedi"
 mkdir -p "$RUNTIME_DIR" "$STATE_DIR"
 
+ENABLE_HEAVY=0
+ENABLE_PWN=0
+for arg in "$@"; do
+  case "$arg" in
+    --heavy) ENABLE_HEAVY=1 ;;
+    --pwn) ENABLE_PWN=1 ;;
+    --all) ENABLE_HEAVY=1; ENABLE_PWN=1 ;;
+    -h|--help)
+      echo "Usage: $0 [--heavy] [--pwn] [--all]"
+      echo "  (défaut) : noyau léger (jedi-worker)"
+      echo "  --heavy  : ajoute jedi-heavy-worker (Ghidra, JADX, apktool, Wine, Go, Rust, QEMU)"
+      echo "  --pwn    : ajoute jedi-pwn-worker isolé (internal: true, read_only, SYS_PTRACE)"
+      echo "  --all    : active heavy + pwn"
+      exit 0
+      ;;
+    *)
+      echo "Option inconnue : $arg (utilise --heavy, --pwn ou --all)" >&2
+      exit 2
+      ;;
+  esac
+done
+
 # Jeton API local par défaut : $JEDI_STORE_DIR/api-token (fallback .jedi-store), jamais affiché.
 if bash "$SCRIPT_DIR/ensure-api-token.sh"; then
   echo "Rappel : le jeton API local est stocké dans le fichier api-token en permissions 0600."
@@ -15,14 +37,20 @@ else
   echo "Avertissement : jeton API local non généré (l’API démarrera sans jeton local si JEDI_API_TOKEN est vide)." >&2
 fi
 
-echo "== Conteneurs Docker Jedi =="
+echo "== Conteneurs Docker Jedi-REA =="
 if command -v docker >/dev/null 2>&1; then
-  # Le profil pwn (worker natif isolé) n'est démarré que si le plan de
-  # contrôle l'autorise dans .env — sinon il resterait invisible pour les jobs.
   COMPOSE_ARGS=()
-  if grep -Eq '^JEDI_PWN_NATIVE_EXEC=(true|1|yes)$' "$REPO_DIR/.env" 2>/dev/null; then
+  if [[ "$ENABLE_HEAVY" == 1 ]] \
+    || [[ "${JEDI_HEAVY_WORKER:-}" =~ ^(true|1|yes|TRUE)$ ]] \
+    || grep -Eq '^JEDI_HEAVY_WORKER=(true|1|yes|TRUE)$' "$REPO_DIR/.env" 2>/dev/null; then
+    COMPOSE_ARGS+=(--profile heavy)
+    echo "Profil heavy activé (jedi-heavy-worker)"
+  fi
+  if [[ "$ENABLE_PWN" == 1 ]] \
+    || [[ "${JEDI_PWN_NATIVE_EXEC:-}" =~ ^(true|1|yes|TRUE)$ ]] \
+    || grep -Eq '^JEDI_PWN_NATIVE_EXEC=(true|1|yes|TRUE)$' "$REPO_DIR/.env" 2>/dev/null; then
     COMPOSE_ARGS+=(--profile pwn)
-    echo "Profil pwn activé (JEDI_PWN_NATIVE_EXEC=true dans .env)"
+    echo "Profil pwn activé (jedi-pwn-worker)"
   fi
   COMPOSE_FILES=(-f "$REPO_DIR/worker/docker-compose.yml")
   if [[ -f "$REPO_DIR/worker/docker-compose.override.yml" ]]; then

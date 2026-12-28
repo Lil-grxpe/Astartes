@@ -208,33 +208,46 @@ export async function detectCapabilities() {
     if (signcode.ok) versions.osslsigncode = signcode.version;
   }
 
-  // Check Playwright availability
-  try {
-    await import('playwright');
-    caps.push('playwright');
-    versions.playwright = 'chromium-headless';
-  } catch {
-    // Playwright not installed in this Node environment
-  }
-
-  // Check Android / JVM inspection binaries (apktool is required by runAndroidApkJob)
+  // Check Android / JVM inspection binaries (apktool is required by runAndroidApkJob; jadx is optional)
   const apktool = await probeBinary('apktool', ['--version']);
+  const jadx = await probeBinary('jadx', ['--version']);
   if (apktool.ok) {
     caps.push('android_jvm');
-    versions.android_jvm = apktool.version;
+    versions.android_jvm = jadx.ok ? `${apktool.version}; jadx=${jadx.version}` : apktool.version;
+  }
+  if (jadx.ok) {
+    caps.push('jadx');
+    versions.jadx = jadx.version;
   }
 
-  // Check Firecrawl reachability
-  const fcUrl = (process.env.FIRECRAWL_API_URL || '').trim();
-  if (fcUrl) {
-    try {
-      const res = await fetch(`${fcUrl.replace(/\/$/, '')}/`, { signal: AbortSignal.timeout(2000) });
-      if (res.ok || res.status < 500) {
-        caps.push('firecrawl');
-        versions.firecrawl = fcUrl;
+  // Check YARA static signature engine
+  const yaraProbe = await probeBinary('yara', ['--version']);
+  if (yaraProbe.ok) {
+    caps.push('yara');
+    versions.yara = yaraProbe.version;
+  }
+
+  // Check clang libFuzzer runtime availability
+  const clangProbe = await probeBinary('clang', ['--version']);
+  if (clangProbe.ok) {
+    const fuzzerLibCheck = await execFileAsync(
+      'clang',
+      ['-print-resource-dir'],
+      { timeout: 3500 },
+    ).catch(() => null);
+    const resDir = String(fuzzerLibCheck?.stdout || '').trim();
+    if (resDir) {
+      const hasFuzzer = await execFileAsync(
+        'find',
+        [resDir, '-maxdepth', '4', '-name', '*libclang_rt.fuzzer*'],
+        { timeout: 3500 },
+      )
+        .then((r) => Boolean(String(r.stdout || '').trim()))
+        .catch(() => false);
+      if (hasFuzzer) {
+        caps.push('libfuzzer');
+        versions.libfuzzer = clangProbe.version;
       }
-    } catch {
-      // firecrawl unreachable
     }
   }
 
@@ -1472,7 +1485,17 @@ async function runWinePeJob(jobDir, payload, controlUrl, token) {
   const winePrefix = path.join(jobDir, is32 ? 'wineprefix32' : 'wineprefix');
   await fs.mkdir(winePrefix, { recursive: true });
   const wineEnv = (extra = {}) =>
-    workerChildEnv({ WINEPREFIX: winePrefix, WINEDEBUG: '-all', WINEARCH: is32 ? 'win32' : 'win64', ...extra });
+    workerChildEnv({
+      WINEPREFIX: winePrefix,
+      WINEDEBUG: '-all',
+      WINEARCH: is32 ? 'win32' : 'win64',
+      // Empêche les popups/téléchargements automatiques Mono (.NET) et Gecko (MSHTML).
+      WINEDLLOVERRIDES: 'mscoree,mshtml=',
+      ...extra,
+    });
+  const disableNetwork = String(process.env.JEDI_WINE_DISABLE_NETWORK || '') === '1';
+  const unshareProbe = disableNetwork ? await probeBinary('unshare', ['--help']) : { ok: false };
+  const useUnshareNet = Boolean(disableNetwork && unshareProbe.ok);
 
   const envTimeoutMs = Math.floor(Number(process.env.JEDI_WINE_TIMEOUT_MS));
   const defaultTimeoutMs =
@@ -1523,10 +1546,12 @@ async function runWinePeJob(jobDir, payload, controlUrl, token) {
     ]);
     if (xvfbRunProbe.ok && xvfbProbe.ok) xvfbRun = 'xvfb-run';
   }
-  const runCmd = xvfbRun || wineCmd;
-  const runArgs = xvfbRun
+  const baseCmd = xvfbRun || wineCmd;
+  const baseArgs = xvfbRun
     ? ['-a', '-s', '-screen 0 1280x800x24', wineCmd, pePath, ...wineArgs]
     : [pePath, ...wineArgs];
+  const runCmd = useUnshareNet ? 'unshare' : baseCmd;
+  const runArgs = useUnshareNet ? ['-rn', '--', baseCmd, ...baseArgs] : baseArgs;
   const res = await execFileAsync(runCmd, runArgs, {
     cwd: jobDir,
     env: wineEnv(),
@@ -1647,6 +1672,12 @@ async function runWinePeJob(jobDir, payload, controlUrl, token) {
       timeoutMs,
       args: wineArgs,
       xvfb: Boolean(xvfbRun),
+      dllOverrides: 'mscoree,mshtml=',
+      networkIsolationRequested: disableNetwork,
+      networkIsolationApplied: useUnshareNet,
+      ...(disableNetwork && !useUnshareNet
+        ? { networkIsolationNote: 'unshare indisponible : isolation réseau applicative non appliquée (utiliser le réseau Docker internal: true).' }
+        : {}),
       newTmpEntries: newTmpEntries.map((e) => path.relative('/', e)),
     },
     prefixInventory: candidates.slice(0, 200).map((f) => ({ path: f.relative, size: f.size, region: f.region })),
@@ -1761,241 +1792,70 @@ async function runAndroidApkJob(jobDir, payload, controlUrl, token) {
     manifest = '';
   }
 
+  const executedTools = ['apktool'];
+  let jadxSummary = '';
+  let jadxJavaFiles = 0;
+  let jadxRan = false;
+  let jadxError = '';
+  const jadxProbe = await probeBinary('jadx', ['--version']).catch(() => ({ ok: false, version: '' }));
+  if (jadxProbe.ok) {
+    const jadxDir = path.join(jobDir, 'apk_jadx');
+    const jadxEnv = {
+      ...workerChildEnv(),
+      JAVA_TOOL_OPTIONS: process.env.JEDI_JADX_JAVA_OPTS || '-Xmx1024m',
+    };
+    const jadxRes = await execFileAsync(
+      'jadx',
+      ['-d', jadxDir, '--no-res', '--threads-count', '2', apkPath],
+      {
+        cwd: jobDir,
+        env: jadxEnv,
+        timeout: 45_000,
+        maxBuffer: 4 * 1024 * 1024,
+      },
+    ).catch((e) => e);
+    jadxRan = true;
+    executedTools.push('jadx');
+    if (exitCodeFromResult(jadxRes, 1) === 0 || (await fs.access(path.join(jadxDir, 'sources')).then(() => true).catch(() => false))) {
+      // Bounded walk to count recovered Java sources
+      const stack = [path.join(jadxDir, 'sources')];
+      let visited = 0;
+      while (stack.length > 0 && visited < 20_000) {
+        const cur = stack.pop();
+        let entries;
+        try {
+          entries = await fs.readdir(cur, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const ent of entries) {
+          visited++;
+          if (ent.isDirectory()) {
+            stack.push(path.join(cur, ent.name));
+          } else if (ent.isFile() && ent.name.endsWith('.java')) {
+            jadxJavaFiles++;
+          }
+          if (visited >= 20_000) break;
+        }
+      }
+      jadxSummary = ` JADX : ${jadxJavaFiles} fichier(s) Java décompilés.`;
+    } else {
+      jadxError = String(jadxRes.stderr || jadxRes.message || '').slice(0, 500);
+      jadxSummary = ' JADX : échec partiel ou timeout.';
+    }
+  }
+
   const exitCode = exitCodeFromResult(apktoolRes, 1);
   return {
     summary: manifest
-      ? 'APK décodé par apktool avec AndroidManifest.xml extrait.'
-      : `Inspection APK/JAR terminée (code ${exitCode}).`,
+      ? `APK décodé par apktool avec AndroidManifest.xml extrait.${jadxSummary}`
+      : `Inspection APK/JAR terminée (code ${exitCode}).${jadxSummary}`,
     exitCode,
     durationMs: Date.now() - start,
-    executedTools: ['apktool'],
-    stdout: `${apktoolRes.stdout || ''}\n${manifest.slice(0, 2500)}`.trim(),
-    stderr: String(apktoolRes.stderr || '').slice(0, 2000),
-  };
-}
-
-async function runPlaywrightJob(payload) {
-  const start = Date.now();
-  const targetUrl = String(payload.stagingUrl || '').trim();
-  if (!targetUrl) {
-    throw new Error('stagingUrl manquant pour le crawl Playwright.');
-  }
-  let parsedTarget;
-  try {
-    parsedTarget = new URL(targetUrl);
-  } catch {
-    throw new Error('stagingUrl invalide pour Playwright.');
-  }
-  if (parsedTarget.protocol !== 'http:' && parsedTarget.protocol !== 'https:') {
-    throw new Error('stagingUrl doit utiliser http:// ou https://.');
-  }
-  const targetHost = parsedTarget.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (
-    targetHost === 'metadata.google.internal' ||
-    /^169\.254\./.test(targetHost) ||
-    /^fe[89ab][0-9a-f]?:/i.test(targetHost) ||
-    /^::ffff:(169\.254\.|a9fe:)/i.test(targetHost)
-  ) {
-    throw new Error('Adresse metadata/link-local bloquée pour le crawl Playwright.');
-  }
-
-  const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-  const webFindings = [];
-  const screenshotsMeta = [];
-  let fid = 1;
-
-  try {
-    let scopedAuthHeaders = {};
-    if (payload.authHeaderValue) {
-      const rawAuth = String(payload.authHeaderValue).trim();
-      const headerMatch = rawAuth.match(/^(cookie|x-[a-z0-9-]+):\s*(.+)$/i);
-      scopedAuthHeaders = headerMatch
-        ? { [headerMatch[1]]: headerMatch[2].trim() }
-        : { Authorization: rawAuth };
-    }
-    const context = await browser.newContext();
-    await context.route('**/*', async (route) => {
-      const req = route.request();
-      let reqUrl;
-      try {
-        reqUrl = new URL(req.url());
-      } catch {
-        await route.abort();
-        return;
-      }
-      const reqHost = reqUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-      const isMeta =
-        reqHost === 'metadata.google.internal' ||
-        /^169\.254\./.test(reqHost) ||
-        /^fe[89ab][0-9a-f]?:/i.test(reqHost) ||
-        /^::ffff:(169\.254\.|a9fe:)/i.test(reqHost);
-      if (isMeta || (reqUrl.protocol !== 'http:' && reqUrl.protocol !== 'https:' && reqUrl.protocol !== 'data:' && reqUrl.protocol !== 'blob:')) {
-        await route.abort();
-        return;
-      }
-      if (Object.keys(scopedAuthHeaders).length > 0 && reqUrl.origin === parsedTarget.origin) {
-        await route.continue({ headers: { ...req.headers(), ...scopedAuthHeaders } });
-        return;
-      }
-      await route.continue();
-    });
-    const page = await context.newPage();
-
-    const consoleErrors = [];
-    const pageErrors = [];
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
-    });
-    page.on('pageerror', (err) => {
-      pageErrors.push(err.message);
-    });
-
-    const resp = await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
-    const status = resp ? resp.status() : 0;
-    const title = await page.title().catch(() => '');
-    const respHeaders = resp ? resp.headers() : {};
-    screenshotsMeta.push({ url: targetUrl, title, status, consoleErrors: consoleErrors.length + pageErrors.length });
-
-    // Defensive security-header checks
-    const requiredHeaders = [
-      ['content-security-policy', 'Content-Security-Policy absent'],
-      ['x-content-type-options', 'X-Content-Type-Options: nosniff absent'],
-      ['x-frame-options', 'X-Frame-Options absent (protection clickjacking)'],
-      ['referrer-policy', 'Referrer-Policy absent'],
-    ];
-    if (parsedTarget.protocol === 'https:') {
-      requiredHeaders.push(['strict-transport-security', 'Strict-Transport-Security (HSTS) absent sur HTTPS']);
-    }
-    for (const [hdrKey, desc] of requiredHeaders) {
-      if (!respHeaders[hdrKey]) {
-        webFindings.push({
-          id: `PW-${String(fid++).padStart(2, '0')}`,
-          method: 'GET',
-          path: parsedTarget.pathname || '/',
-          probeKind: 'missing_security_header',
-          statusCode: status,
-          vulnerable: true,
-          detail: desc,
-        });
-      }
-    }
-
-    // Defensive cookie flag checks
-    const cookies = await context.cookies().catch(() => []);
-    for (const ck of cookies.slice(0, 12)) {
-      const missingFlags = [];
-      if (!ck.httpOnly) missingFlags.push('HttpOnly');
-      if (parsedTarget.protocol === 'https:' && !ck.secure) missingFlags.push('Secure');
-      if (!ck.sameSite || ck.sameSite === 'None') missingFlags.push('SameSite');
-      if (missingFlags.length > 0) {
-        webFindings.push({
-          id: `PW-${String(fid++).padStart(2, '0')}`,
-          method: 'GET',
-          path: parsedTarget.pathname || '/',
-          probeKind: 'cookie_flags',
-          statusCode: status,
-          vulnerable: true,
-          detail: `Cookie "${ck.name}" sans attribut(s) : ${missingFlags.join(', ')}.`,
-        });
-      }
-    }
-
-    if (status >= 500 || pageErrors.length > 0) {
-      webFindings.push({
-        id: `PW-${String(fid++).padStart(2, '0')}`,
-        method: 'GET',
-        path: parsedTarget.pathname || '/',
-        probeKind: pageErrors.length > 0 ? 'dom_pageerror' : 'http_5xx',
-        statusCode: status,
-        vulnerable: true,
-        detail: pageErrors[0] || `Statut HTTP ${status} détecté par Chromium headless`,
-      });
-    }
-
-    // Discover & crawl up to maxPages same-origin links for console/5xx health checks
-    const maxPages = Math.max(1, Math.min(8, Number(payload.maxPages) || 5));
-    const discoveredLinks = await page
-      .evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') || '').slice(0, 40))
-      .catch(() => []);
-    const visited = new Set([parsedTarget.origin + parsedTarget.pathname]);
-    for (const rawHref of discoveredLinks) {
-      if (screenshotsMeta.length >= maxPages) break;
-      let nextUrl;
-      try {
-        nextUrl = new URL(rawHref, targetUrl);
-      } catch {
-        continue;
-      }
-      if (nextUrl.origin !== parsedTarget.origin) continue;
-      if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') continue;
-      const key = nextUrl.origin + nextUrl.pathname;
-      if (visited.has(key)) continue;
-      visited.add(key);
-
-      const errBefore = pageErrors.length;
-      const cBefore = consoleErrors.length;
-      const subResp = await page.goto(nextUrl.toString(), { waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => null);
-      const subStatus = subResp ? subResp.status() : 0;
-      const subTitle = await page.title().catch(() => '');
-      const newPageErrs = pageErrors.length - errBefore;
-      const newConsoleErrs = consoleErrors.length - cBefore;
-      screenshotsMeta.push({ url: nextUrl.toString(), title: subTitle, status: subStatus, consoleErrors: newConsoleErrs + newPageErrs });
-      if (subStatus >= 500 || newPageErrs > 0) {
-        webFindings.push({
-          id: `PW-${String(fid++).padStart(2, '0')}`,
-          method: 'GET',
-          path: nextUrl.pathname || '/',
-          probeKind: newPageErrs > 0 ? 'dom_pageerror' : 'http_5xx',
-          statusCode: subStatus,
-          vulnerable: true,
-          detail: newPageErrs > 0 ? pageErrors[pageErrors.length - 1] : `Statut HTTP ${subStatus} sur route interne`,
-        });
-      }
-    }
-
-    // Safe reflected marker check on root query param
-    const probeUrl = new URL(targetUrl);
-    const marker = 'JEDI_XSS_PROBE_9182';
-    probeUrl.searchParams.set('q', `<img src=x onerror="${marker}">`);
-    const xssResp = await page.goto(probeUrl.toString(), { waitUntil: 'domcontentloaded', timeout: 12_000 }).catch(() => null);
-    const bodyHtml = await page.content().catch(() => '');
-    if (bodyHtml.includes(`<img src=x onerror="${marker}">`) || bodyHtml.includes(`<img src="x" onerror="${marker}">`)) {
-      webFindings.push({
-        id: `PW-${String(fid++).padStart(2, '0')}`,
-        method: 'GET',
-        path: probeUrl.pathname + probeUrl.search,
-        probeKind: 'dom_xss_reflection',
-        statusCode: xssResp ? xssResp.status() : 200,
-        vulnerable: true,
-        detail: 'Charge HTML reflétée sans échappement dans le DOM rendu par Chromium.',
-      });
-    } else {
-      webFindings.push({
-        id: `PW-${String(fid++).padStart(2, '0')}`,
-        method: 'GET',
-        path: parsedTarget.pathname || '/',
-        probeKind: 'headless_render_check',
-        statusCode: status,
-        vulnerable: false,
-        detail: `Page(s) rendue(s) : ${screenshotsMeta.length}, ${consoleErrors.length} erreur(s) console.`,
-      });
-    }
-
-    await context.close();
-  } finally {
-    await browser.close();
-  }
-
-  return {
-    summary: `Playwright Chromium : ${screenshotsMeta.length} page(s) explorée(s), ${webFindings.filter((f) => f.vulnerable).length} anomalie(s).`,
-    exitCode: 0,
-    durationMs: Date.now() - start,
-    executedTools: ['Playwright Chromium'],
-    webFindings,
-    screenshotsMeta,
-    stdout: JSON.stringify({ screenshotsMeta, webFindings }, null, 2),
-    stderr: '',
+    executedTools,
+    jadx: { available: jadxProbe.ok, executed: jadxRan, javaFilesCount: jadxJavaFiles, ...(jadxError ? { error: jadxError } : {}) },
+    stdout: `${apktoolRes.stdout || ''}\n${manifest.slice(0, 8000)}`.trim(),
+    stderr: `${String(apktoolRes.stderr || '').slice(0, 1500)}${jadxError ? `\n[jadx] ${jadxError}` : ''}`.trim(),
   };
 }
 
@@ -2226,7 +2086,7 @@ export async function executeWorkerJob(job, executionPayload, options = {}) {
       case 'android_apk':
         return await runAndroidApkJob(jobDir, executionPayload, controlUrl, token);
       case 'playwright_crawl':
-        return await runPlaywrightJob(executionPayload);
+        throw new Error('playwright_crawl a été retiré du worker léger Jedi-REA.');
       case 'afl_fuzz':
         return await runAflFuzzJob(jobDir, executionPayload, controlUrl, token);
       case 'xref_surface':

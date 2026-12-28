@@ -250,13 +250,9 @@ export function computeRatio(numerator: number, denominator: number): number {
   );
   assert.ok(result.llmContextStats.reductionPct > 20);
 
-  assert.ok(result.subagentTasks && result.subagentTasks.length >= 3);
-  const researcherTask = result.subagentTasks.find((t) => t.role === 'tool-researcher');
-  assert.ok(researcherTask);
-  assert.equal(researcherTask.providerId, 'local-engine');
-
-  assert.ok(result.toolResearch && result.toolResearch.recommendedTools.length > 0);
-  assert.ok(result.sandboxCommands && result.sandboxCommands.length > 0);
+  assert.ok(result.subagentTasks && result.subagentTasks.length >= 1);
+  assert.equal(result.subagentTasks[0]?.providerId, 'local-engine');
+  assert.equal(result.toolResearch?.usedWebSearch, false);
   assert.equal(result.isolation?.networkIsolated, true);
   assert.equal(result.isolation?.loopbackEnabled, true);
 });

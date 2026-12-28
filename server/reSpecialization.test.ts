@@ -14,7 +14,6 @@ import {
   loadEvalSuiteFromDirectory,
   runExecutableEvalCase,
 } from './reTrajectoryEval.ts';
-import { dispatchSubagents } from './subagentDispatcher.ts';
 import type { AuditRunResult } from '../src/types/audit.ts';
 
 test('Playbooks RE et schémas compacts pour providers non-Google', () => {
@@ -202,26 +201,6 @@ test('RAG local : import URL sûr (Markdown/HTML/redirections), cache et manifes
     });
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
-});
-
-test('Sous-agent re-specialist intégré à dispatchSubagents', async () => {
-  const res = await dispatchSubagents({
-    runId: 're-spec-test',
-    language: 'c',
-    sourceCode: 'int parse_hdr(char *s) { char b[16]; strcpy(b, s); return b[0]; }',
-    fullArchitecture: { rawInput: '', nodes: [], edges: [] },
-    targetFunction: 'parse_hdr',
-    suspicionNotes: 'buffer overflow strcpy stack',
-    subagentProviderId: 'google',
-    subagentModelId: 'gemini-2.5-flash',
-    offlineOnly: true,
-    allowToolInstall: false,
-  });
-  const spec = res.subagentTasks.find((t) => t.role === 're-specialist');
-  assert.ok(spec, 'Le sous-agent re-specialist doit être exécuté');
-  assert.ok(res.reBriefing.playbooks.length >= 1);
-  assert.ok(res.reBriefing.knowledgeHits.length >= 1);
-  assert.ok(res.reBriefing.formattedPrompt.includes('PLAYBOOKS RE ACTIFS'));
 });
 
 test('Export trajectoires pocVerified et évaluation contre suites benchmark', () => {

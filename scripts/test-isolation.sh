@@ -159,15 +159,13 @@ def validate_compose(path: str, pwn_net_name: str, control_service: str | None) 
             f"{control_service} must wire JEDI_PWN_NATIVE_EXEC and JEDI_ALLOWED_REMOTE_HOSTS",
         )
 
-    for svc_name in ("firecrawl", "playwright-service", "firecrawl-redis"):
+    for svc_name in ("firecrawl", "playwright-service", "firecrawl-redis", "rabbitmq", "nuq-postgres"):
         svc = service_block(text, svc_name)
         record(
-            f"{path}:{svc_name}:hardened",
-            bool(re.search(r"(?m)^\s*cap_drop:\s*\n\s*-\s*ALL\s*$", svc))
-            and ("no-new-privileges:true" in svc)
-            and all(k in svc for k in ("cpus:", "mem_limit:", "pids_limit:")),
+            f"{path}:{svc_name}:removed",
+            not svc.strip(),
             "static",
-            f"{svc_name} must declare cap_drop ALL, no-new-privileges, cpus, mem_limit, pids_limit",
+            f"Heavy web service {svc_name} must remain removed from lean compose stack",
         )
 
 # Static validation across Compose files and Dockerfiles

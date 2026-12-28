@@ -7,11 +7,8 @@ import { promisify } from 'node:util';
 import express from 'express';
 import { resolveApiToken } from './server/apiToken.ts';
 import { sliceProgramAst } from './server/astSlicer.ts';
-import { registerAtlasAndResearchRoutes } from './server/atlasRoutes.ts';
 import { getOrCompileBuiltinElf, inspectAndSliceElfBinary } from './server/binaryAnalyzer.ts';
 import { runCoverageGuidedFuzzing } from './server/fuzzEngine.ts';
-import { generateCoverageGapTests } from './server/geminiAnalyzer.ts';
-import { getProvidersSnapshot, syncProvidersFromModelsDev } from './server/llmProvidersRouter.ts';
 import { runMutationTestingInSandbox } from './server/mutationTester.ts';
 import { runFullAuditPipeline } from './server/orchestrator.ts';
 import { executeInSandbox, verifyPatchInSandbox } from './server/sandboxRunner.ts';
@@ -20,11 +17,9 @@ import {
   getJediPreferences,
   resetJediPreferences,
   saveJediPreferences,
-  testOllamaConnection,
 } from './server/settingsManager.ts';
 import { getJediStore } from './server/storage.ts';
 import { validateToolInstallRequest } from './server/toolInstall.ts';
-import { researchToolsForTarget } from './server/toolResearcher.ts';
 import {
   detectCoverageFuzzers,
   generateFuzzHarness,
@@ -63,10 +58,6 @@ import {
   MAX_BINARY_EMULATE_BYTES,
   MAX_BINARY_EMULATE_RESPONSE_BYTES,
 } from './server/securityPolicy.ts';
-import {
-  emulateLinuxElfInSandbox,
-  emulatePeImageInSandbox,
-} from './src/utils/cpuEmulator.ts';
 import { analyzeElfBinaryComplete, isElfBinary } from './src/utils/elfAnalyzer.ts';
 import { analyzePeBinaryComplete, isPeBinary } from './src/utils/peAnalyzer.ts';
 import {
@@ -277,128 +268,7 @@ async function startServer() {
     }
   });
 
-  // Bounded static + virtual-CPU emulation endpoint for Rust desktop and API clients
-  app.post(
-    '/api/sandbox/binary-emulate',
-    express.raw({ type: 'application/octet-stream', limit: MAX_BINARY_EMULATE_BYTES }),
-    (req, res) => {
-      const payload = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      if (payload.length < 64) {
-        res.status(400).json({ error: 'Fichier trop court pour une émulation bornée (min 64 octets).' });
-        return;
-      }
-      if (payload.length > MAX_BINARY_EMULATE_BYTES) {
-        res.status(413).json({ error: 'Binaire supérieur à la limite de 48 Mio.' });
-        return;
-      }
-
-      const rawFileName = String(req.headers['x-jedi-file-name'] ?? req.headers['x-jedi-filename'] ?? 'target.bin')
-        .replace(/[\r\n\0/\\]/g, '_')
-        .slice(0, 128) || 'target.bin';
-      const maxSteps = clampEmulateSteps(req.headers['x-jedi-max-steps']);
-      const u8 = new Uint8Array(payload);
-
-      try {
-        let responseBody: Record<string, unknown>;
-        if (isElfBinary(u8)) {
-          const emu = emulateLinuxElfInSandbox(u8, { maxSteps });
-          let staticFormat: string = emu.format;
-          let staticMachine: string = emu.machine;
-          let staticWarning: string | undefined;
-          try {
-            const elf = analyzeElfBinaryComplete(u8, rawFileName);
-            staticFormat = elf.project.carteMeta?.binaire.format ?? staticFormat;
-            staticMachine = elf.project.carteMeta?.binaire.machine ?? staticMachine;
-          } catch (metaErr: unknown) {
-            staticWarning = metaErr instanceof Error ? metaErr.message : 'Métadonnées ELF partielles.';
-          }
-          responseBody = {
-            mode: 'bounded_virtual_cpu_elf',
-            nativeExecution: false,
-            fileName: rawFileName,
-            sizeBytes: payload.length,
-            format: staticFormat,
-            machine: staticMachine,
-            maxSteps,
-            stepsExecuted: emu.stepsExecuted,
-            stopReason: emu.stopReason,
-            exitCode: emu.exitCode,
-            syscalls: emu.syscalls.slice(0, 100),
-            stdout: emu.stdout.slice(0, 64 * 1024),
-            stderr: emu.stderr.slice(0, 64 * 1024),
-            entryVa: emu.entryVa,
-            finalRegisters: emu.finalRegisters,
-            mappedSegments: emu.mappedSegments.slice(0, 32),
-            ...(staticWarning ? { staticWarning } : {}),
-          };
-        } else if (isPeBinary(u8)) {
-          const peEmu = emulatePeImageInSandbox(u8, { maxSteps });
-          if (!peEmu) {
-            res.status(400).json({ error: 'Image PE invalide ou architecture non prise en charge (x86/x86-64 requis).' });
-            return;
-          }
-          let machine = peEmu.is64 ? 'x86-64' : 'x86-32';
-          let obfuscationSignals: unknown[] = [];
-          let staticWarning: string | undefined;
-          try {
-            const pe = analyzePeBinaryComplete(u8, rawFileName);
-            machine = pe.project.carteMeta?.binaire.machine ?? machine;
-            obfuscationSignals = (pe.project.carteMeta?.obfuscationSignals ?? []).slice(0, 20);
-          } catch (metaErr: unknown) {
-            staticWarning = metaErr instanceof Error ? metaErr.message : 'Métadonnées PE partielles.';
-          }
-          responseBody = {
-            mode: 'bounded_virtual_cpu_pe',
-            nativeExecution: false,
-            fileName: rawFileName,
-            sizeBytes: payload.length,
-            format: peEmu.is64 ? 'PE32+' : 'PE32',
-            machine,
-            imageBase: `0x${peEmu.imageBase.toString(16)}`,
-            entryVa: `0x${peEmu.entryVa.toString(16)}`,
-            oepVa: peEmu.oepVa !== null ? `0x${peEmu.oepVa.toString(16)}` : null,
-            oepRva: peEmu.oepRva,
-            maxSteps,
-            stepsExecuted: peEmu.stepsExecuted,
-            stopReason: peEmu.stopReason,
-            totalWrittenBytes: peEmu.totalWrittenBytes,
-            writtenRegions: peEmu.writtenRegions.slice(0, 32).map((r) => ({
-              va: `0x${r.va.toString(16)}`,
-              size: r.bytes.length,
-            })),
-            resolvedApis: peEmu.resolvedApis.slice(0, 60),
-            executionLog: peEmu.executionLog.slice(0, 120),
-            obfuscationSignals,
-            ...(staticWarning ? { staticWarning } : {}),
-          };
-        } else {
-          res.status(400).json({ error: 'Format binaire non pris en charge (PE ou ELF requis).' });
-          return;
-        }
-
-        const serialized = JSON.stringify(responseBody);
-        if (Buffer.byteLength(serialized, 'utf8') > MAX_BINARY_EMULATE_RESPONSE_BYTES) {
-          res.status(200).json({
-            truncated: true,
-            mode: responseBody.mode,
-            nativeExecution: false,
-            fileName: rawFileName,
-            sizeBytes: payload.length,
-            stopReason: responseBody.stopReason,
-          });
-          return;
-        }
-        res.type('application/json').send(serialized);
-      } catch (err: unknown) {
-        res.status(400).json({
-          error: err instanceof Error ? err.message : 'Échec de l’émulation CPU bornée.',
-        });
-      }
-    },
-  );
-
   app.use(express.json({ limit: JSON_LIMIT }));
-  registerAtlasAndResearchRoutes(app);
 
   app.get('/api/health', async (_req, res) => {
     const [
@@ -552,15 +422,6 @@ async function startServer() {
     }
   });
 
-  app.get('/api/providers', (_req, res) => {
-    res.json(getProvidersSnapshot());
-  });
-
-  app.post('/api/providers/sync', async (_req, res) => {
-    const updated = await syncProvidersFromModelsDev();
-    res.json(updated);
-  });
-
   // Recherche ponctuelle sur le JSON architectural complet sans l'injecter dans le LLM (Section 2.4)
   app.post('/api/architecture/query', (req, res) => {
     const body = (req.body || {}) as {
@@ -606,71 +467,6 @@ async function startServer() {
       totalEdgesInFullGraph: index.totalEdges,
       hits,
     });
-  });
-
-  // Recherche web d'outils adaptés à l'artefact + provisionnement Phase 1 isolé
-  app.post('/api/tools/research', async (req, res) => {
-    const body = (req.body || {}) as {
-      providerId?: string;
-      modelId?: string;
-      language?: SupportedLanguage;
-      sourceCode?: string;
-      targetFunction?: string;
-      suspicionNotes?: string;
-      binaryArtifactId?: string;
-      binaryBase64?: string;
-      binaryFileName?: string;
-      binaryPresetId?: string;
-      installInSandbox?: boolean;
-    };
-
-    try {
-      const sourceCode = String(body.sourceCode ?? '');
-      const language = normalizeLanguage(body.language, sourceCode);
-      const targetFunction = String(body.targetFunction ?? '').trim() || 'target';
-      const resolvedBin =
-        language === 'binary'
-          ? await resolveBinaryInput({
-              binaryArtifactId: body.binaryArtifactId,
-              binaryBase64: body.binaryBase64,
-              binaryFileName: body.binaryFileName,
-              binaryPresetId: body.binaryPresetId,
-            })
-          : null;
-
-      const binaryInspection = resolvedBin
-        ? await inspectAndSliceElfBinary({
-            binaryBuffer: resolvedBin.buffer,
-            binaryPath: resolvedBin.binaryPath,
-            artifactId: resolvedBin.artifactId,
-            fileName: resolvedBin.fileName,
-            targetSymbols: [targetFunction],
-          })
-        : undefined;
-
-      const report = await researchToolsForTarget({
-        providerId: String(body.providerId ?? 'google'),
-        modelId: String(body.modelId ?? 'gemini-4-hydrogen'),
-        language,
-        targetFunction,
-        suspicionNotes: String(body.suspicionNotes ?? ''),
-        binaryInspection,
-      });
-
-      if (body.installInSandbox) {
-        const toolsDir = path.join(getJediStore().baseDir, 'sandbox-tools', crypto.randomUUID());
-        report.recommendedTools = await provisionSandboxTools({
-          toolsDir,
-          recommendations: report.recommendedTools,
-          allowNetworkInstall: true,
-        });
-      }
-
-      res.json(report);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Échec de la recherche d’outils.';
-      res.status(500).json({ error: message });
-    }
   });
 
   // Exécution de commandes confinées dans le sandbox scellé (CLONE_NEWNET, cible RO 0444)
@@ -873,85 +669,6 @@ async function startServer() {
     }
   });
 
-  app.post(['/api/audit/cover-gaps', '/api/audit/coverage-gap'], async (req, res) => {
-    const body = (req.body || {}) as {
-      providerId?: string;
-      modelId?: string;
-      language?: SupportedLanguage;
-      sourceCode?: string;
-      testCode?: string;
-      existingTestCode?: string;
-      scenarios?: TestScenario[];
-      existingScenarios?: TestScenario[];
-      uncoveredLines?: number[];
-      targetFunction?: string;
-      sandboxOptions?: SandboxExecutionOptions;
-    };
-
-    const sourceCode = String(body.sourceCode ?? '');
-    const testCode = String(body.testCode ?? body.existingTestCode ?? '');
-    const targetFunction = String(body.targetFunction ?? '').trim() || 'cible';
-    const providerId = String(body.providerId ?? 'google').trim() || 'google';
-    const modelId = String(body.modelId ?? 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
-    const uncoveredLines = Array.isArray(body.uncoveredLines)
-      ? body.uncoveredLines.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
-      : [];
-
-    if (!sourceCode.trim() || !testCode.trim()) {
-      res.status(400).json({ error: 'Le code source et la suite de tests existante sont requis.' });
-      return;
-    }
-    if (uncoveredLines.length === 0) {
-      res.status(400).json({ error: 'Aucune ligne non couverte à cibler.' });
-      return;
-    }
-
-    const language = normalizeLanguage(body.language, sourceCode);
-
-    try {
-      const gapGen = await generateCoverageGapTests({
-        providerId,
-        modelId,
-        language,
-        sourceCode,
-        existingTestCode: testCode,
-        uncoveredLines,
-        targetFunction,
-      });
-
-      const mergedTestCode = mergeCoverageTests(language, testCode, gapGen.additionalTestCode);
-      const existingScenarios = Array.isArray(body.scenarios)
-        ? body.scenarios
-        : Array.isArray(body.existingScenarios)
-          ? body.existingScenarios
-          : [];
-      const mergedScenarios = [...existingScenarios, ...gapGen.addedScenarios];
-
-      const sandboxRes = await executeInSandbox({
-        language,
-        sourceCode,
-        testCode: mergedTestCode,
-        scenarios: mergedScenarios,
-        options: body.sandboxOptions,
-      });
-
-      res.json({
-        testCode: mergedTestCode,
-        mergedTestCode,
-        scenarios: mergedScenarios,
-        allScenarios: mergedScenarios,
-        addedScenarios: gapGen.addedScenarios,
-        sandbox: sandboxRes,
-        results: sandboxRes.results,
-        coverage: sandboxRes.coverage,
-        rawOutput: sandboxRes.rawOutput,
-      });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Échec de la génération guidée par couverture.';
-      res.status(500).json({ error: message });
-    }
-  });
-
   app.post(['/api/audit/mutation-test', '/api/audit/mutation'], async (req, res) => {
     const body = (req.body || {}) as {
       language?: SupportedLanguage;
@@ -1108,7 +825,6 @@ async function startServer() {
       const preferences = getJediPreferences(store);
       res.json({
         preferences,
-        firecrawlHasServerKey: Boolean(process.env.FIRECRAWL_API_KEY?.trim()),
         storage: store.getStorageStats(),
       });
     } catch (err: unknown) {
@@ -1123,7 +839,6 @@ async function startServer() {
       const preferences = saveJediPreferences(body, store);
       res.json({
         preferences,
-        providersSnapshot: getProvidersSnapshot(),
       });
     } catch (err: unknown) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Paramètres invalides.' });
@@ -1136,20 +851,9 @@ async function startServer() {
       const preferences = resetJediPreferences(store);
       res.json({
         preferences,
-        providersSnapshot: getProvidersSnapshot(),
       });
     } catch (err: unknown) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur réinitialisation paramètres.' });
-    }
-  });
-
-  app.post('/api/settings/ollama/test', async (req, res) => {
-    try {
-      const body = (req.body || {}) as { baseUrl?: string };
-      const result = await testOllamaConnection(body.baseUrl, getJediStore());
-      res.json(result);
-    } catch (err: unknown) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'URL Ollama invalide.' });
     }
   });
 

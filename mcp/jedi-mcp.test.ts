@@ -403,19 +403,23 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
     // 4. tools/list schema rigor
     const listRes = await client.request('tools/list');
     const tools = (listRes.result as { tools: Array<{ name: string; inputSchema: { additionalProperties?: boolean } }> }).tools;
-    assert.equal(tools.length, 19);
-    assert.equal(new Set(tools.map((t) => t.name)).size, 19);
+    assert.equal(tools.length, 24);
+    assert.equal(new Set(tools.map((t) => t.name)).size, 24);
     for (const tool of tools) {
       assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name} must forbid unknown keys`);
     }
 
-    // Verify every tool has an explicit rule in opencode.json
-    const opencodeCfg = JSON.parse(await fs.readFile(path.resolve('opencode.json'), 'utf8')) as {
+    // Verify every tool has an explicit rule in opencode.json (or opencode.example.json when local config is gitignored)
+    const opencodeCfgPath = await fs
+      .access(path.resolve('opencode.json'))
+      .then(() => path.resolve('opencode.json'))
+      .catch(() => path.resolve('opencode.example.json'));
+    const opencodeCfg = JSON.parse(await fs.readFile(opencodeCfgPath, 'utf8')) as {
       permissions: Array<{ action: string }>;
     };
     const configuredActions = new Set(opencodeCfg.permissions.map((p) => p.action));
     for (const tool of tools) {
-      assert.ok(configuredActions.has(tool.name), `opencode.json must declare permission for ${tool.name}`);
+      assert.ok(configuredActions.has(tool.name), `${path.basename(opencodeCfgPath)} must declare permission for ${tool.name}`);
     }
 
     // 5. jedi_health readiness checklist
@@ -452,10 +456,10 @@ test('e2e stdio MCP server: handshake, validation, confinement, fuzz evidence, a
     };
     assert.equal(deniedPayload.kind, 'security_denied');
 
-    // 7. Remote replay blocks external IP by default
+    // 7. Pwntools remote mode blocks external IP by default
     const remoteDenied = await client.request('tools/call', {
       name: 'jedi_symbolic_and_pwn',
-      arguments: { action: 'remote_replay', remote: '93.184.216.34:80', payload: 'GET /' },
+      arguments: { action: 'pwntools', mode: 'remote', remote: '93.184.216.34:80', script: 'print(1)' },
     });
     assert.equal((remoteDenied.result as { isError: boolean }).isError, true);
 

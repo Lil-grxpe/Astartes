@@ -13,7 +13,6 @@ import {
   isRemoteTargetAllowed,
   isWinePeEnabled,
 } from './securityPolicy.ts';
-import { parseRemoteTarget, runRemoteSession } from './remoteTarget.ts';
 
 test('isPwnNativeExecutionEnabled is false by default and accepts explicit opt-in values', () => {
   assert.equal(isPwnNativeExecutionEnabled({}), false);
@@ -122,19 +121,4 @@ test('getSecurityPolicySnapshot exposes safe policy flags without secrets', () =
   assert.equal(snapshot.allowedRemoteHostsCount, 2);
   assert.equal(snapshot.apiTokenRequired, true);
   assert.equal(JSON.stringify(snapshot).includes('super-secret-value'), false);
-});
-
-test('runRemoteSession rejects non-allowlisted external host before opening socket', async () => {
-  const savedAllowlist = process.env.JEDI_ALLOWED_REMOTE_HOSTS;
-  delete process.env.JEDI_ALLOWED_REMOTE_HOSTS;
-  try {
-    const target = parseRemoteTarget('example.com:1337');
-    await assert.rejects(
-      () => runRemoteSession({ target, payload: 'ping\n', timeoutMs: 250 }),
-      /loopback uniquement/i,
-    );
-  } finally {
-    if (savedAllowlist === undefined) delete process.env.JEDI_ALLOWED_REMOTE_HOSTS;
-    else process.env.JEDI_ALLOWED_REMOTE_HOSTS = savedAllowlist;
-  }
 });

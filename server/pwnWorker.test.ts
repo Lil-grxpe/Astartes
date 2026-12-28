@@ -9,7 +9,6 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import type { AuditRunResult, BinaryInspectionSummary } from '../src/types/audit.ts';
 import { runGhidraAnalysis } from './ghidraRunner.ts';
-import { probeWebRoutesInSandbox } from './webApiSandbox.ts';
 import { JediStore } from './storage.ts';
 import {
   dispatchWorkerJobsForAudit,
@@ -356,39 +355,6 @@ test('runGhidraAnalysis échoue honnêtement quand analyzeHeadless est absent', 
     else process.env.GHIDRA_HEADLESS_BIN = prevBin;
     await fs.rm(dir, { recursive: true, force: true });
   }
-});
-
-test('sondes Web avancées : SSTI évaluée, réflexion d’en-tête et CORS permissif', async () => {
-  const webSource = `import express from 'express';
-
-export const app = express();
-app.get('/api/echo', (req, res) => {
-  const raw = String(req.query.name || '');
-  if (raw.startsWith('{{') && raw.endsWith('}}')) {
-    try {
-      const expr = raw.slice(2, -2);
-      return res.send('result=' + String(Function('return (' + expr + ')')()));
-    } catch {
-      return res.send('result=error');
-    }
-  }
-  res.set('Access-Control-Allow-Origin', String(req.headers.origin || ''));
-  res.set('Access-Control-Allow-Credentials', 'true');
-  return res.send('hdr=' + String(req.headers['x-jedi-probe'] || 'none'));
-});
-`;
-  const report = await probeWebRoutesInSandbox({
-    language: 'typescript',
-    sourceCode: webSource,
-    fileName: 'server.ts',
-    timeoutMs: 9000,
-  });
-  assert.ok(report, 'rapport WebProbeReport attendu');
-  assert.equal(report.booted, true, report.honestNote);
-  const vulnerableKinds = new Set(report.findings.filter((f) => f.vulnerable).map((f) => f.probeKind));
-  assert.ok(vulnerableKinds.has('ssti_eval'), `SSTI non détectée: ${JSON.stringify(report.findings)}`);
-  assert.ok(vulnerableKinds.has('header_reflection'), `header_reflection non détectée: ${JSON.stringify(report.findings)}`);
-  assert.ok(vulnerableKinds.has('cors_misconfig'), `cors_misconfig non détectée: ${JSON.stringify(report.findings)}`);
 });
 
 test('Worker Système 2 : pwn_analysis (gdb/cyclic), heap_analysis et kernel_analysis via artefacts HTTP', async (t) => {

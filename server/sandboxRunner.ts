@@ -17,7 +17,6 @@ import type {
   TestScenario,
 } from '../src/types/audit.ts';
 import { isCppSourceCode } from '../src/utils/auditLogic.ts';
-import { emulatePeImageInSandbox } from '../src/utils/cpuEmulator.ts';
 import { analyzePeBinaryComplete } from '../src/utils/peAnalyzer.ts';
 import { buildUnshareArgs, isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 
@@ -1856,7 +1855,6 @@ try {
           }
         }
       } else if (isPe) {
-        // Run real bounded x86/x64 PE CPU emulation + static PE structure inspection in sandbox
         const probeRes = await runProcess('file', ['-b', 'target_binary.so'], runDir, env, 4000, options.blockNetwork);
         const readCap = Math.min(mountedSizeBytes, 16 * 1024 * 1024);
         const peSlice = Buffer.alloc(readCap);
@@ -1867,7 +1865,6 @@ try {
           await fh.close();
         }
         const peBytes = new Uint8Array(peSlice.buffer, peSlice.byteOffset, peSlice.byteLength);
-        const emuRes = emulatePeImageInSandbox(peBytes, { maxSteps: 60_000 });
         const peProject = analyzePeBinaryComplete(peBytes, request.binaryFileName || 'target.exe').project;
         const peMeta = peProject.carteMeta?.peDetails;
         const obfuscation = peProject.carteMeta?.obfuscationSignals ?? [];
@@ -1877,25 +1874,16 @@ try {
           peMeta
             ? `PE${peMeta.isPe64 ? '32+ (x64)' : '32 (x86)'} · Entry RVA ${peMeta.entryPointRva} · ${peMeta.sections.length} section(s) · ${peMeta.importDlls.length} DLL(s) importée(s)`
             : 'En-tête PE analysé',
-          emuRes
-            ? `Émulation CPU x86/x64 bornée : ${emuRes.stepsExecuted} instruction(s) exécutée(s), arrêt=${emuRes.stopReason}, ${emuRes.totalWrittenBytes} octet(s) écrits en RAM virtuelle${emuRes.oepVa ? `, OEP détecté à 0x${emuRes.oepVa.toString(16)}` : ''}`
-            : 'Émulation CPU : entrée hors x86/x64 ou image tronquée.',
-          emuRes && emuRes.resolvedApis.length > 0
-            ? `API Win32 résolues : ${emuRes.resolvedApis
-                .slice(0, 10)
-                .map((a) => `${a.dll}!${a.apiName} (${a.algorithm})`)
-                .join(', ')}`
-            : 'Aucun appel IAT intercepté dans la fenêtre bornée.',
           obfuscation.length > 0
             ? `Signaux d’obfuscation/packer : ${obfuscation.map((o) => o.category).join(' ; ')}`
             : 'Aucun signal d’obfuscation critique sur les sections.',
-          '[LIMITATION] Exécution Win32 native impossible (Wine/noyau Windows absent) ; émulateur CPU borné (non équivalent QEMU/Unicorn complet).',
+          '[LIMITATION] Émulateur CPU maison retiré du noyau léger ; utiliser jedi-heavy-worker (Wine) pour l’exécution PE dynamique.',
         ];
 
-        toolsInstalled.push('file', 'peAnalyzer', 'cpuEmulator x86/x64 (borné 60k insns)');
+        toolsInstalled.push('file', 'peAnalyzer');
         provisionSteps.push({
-          step: 'Inspection PE + émulation CPU x86/x64 bornée (Win32 absent)',
-          detail: `${emuRes?.stepsExecuted ?? 0} instructions émulées · ${peMeta?.importDlls.length ?? 0} DLL(s)`,
+          step: 'Inspection PE statique (sans émulateur CPU maison)',
+          detail: `${peMeta?.sections.length ?? 0} section(s) · ${peMeta?.importDlls.length ?? 0} DLL(s)`,
           status: 'done',
           durationMs: Date.now() - totalStart,
         });
@@ -1909,21 +1897,21 @@ try {
             envSanitized: true,
             ...resolveNetMeta(probeRes.namespaces),
             namespaces: probeRes.namespaces,
-            sanitizersActive: ['Émulateur CPU x86/x64 borné'],
+            sanitizersActive: [],
             memoryLimitMb,
             timeoutMs,
-            runnerBinary: 'peAnalyzer + cpuEmulator borné (sans noyau Win32)',
+            runnerBinary: 'peAnalyzer (statique uniquement, sans noyau Win32)',
           },
           results: [
             {
-              id: 'SC-PE-EMU',
-              title: 'Inspection PE & émulation CPU bornée (noyau Win32 absent)',
+              id: 'SC-PE-STATIC',
+              title: 'Inspection PE statique (noyau Win32 absent)',
               category: 'nominal',
               status: 'passed',
               durationMs: Date.now() - totalStart,
               stdout: detailLines.join('\n'),
               stderr: '',
-              iterations: emuRes?.stepsExecuted ?? 1,
+              iterations: 1,
             },
           ],
           rawOutput: detailLines.join('\n'),

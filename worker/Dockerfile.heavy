@@ -1,0 +1,93 @@
+# Jedi-REA Heavy Worker — optional profile (`--profile heavy`)
+# Adds OpenJDK 21, Ghidra Headless, JADX, apktool, Wine32/64, QEMU-user, Go, Rust.
+# Still excludes Playwright Chromium and Firecrawl.
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    wget \
+    unzip \
+    xz-utils \
+    git \
+    python3 \
+    python3-pip \
+    build-essential \
+    gcc \
+    g++ \
+    file \
+    binutils \
+    elfutils \
+    gdb \
+    gdbserver \
+    strace \
+    ltrace \
+    valgrind \
+    openjdk-21-jdk \
+    golang-go \
+    rustc \
+    cargo \
+    qemu-user \
+    qemu-user-static \
+    wine \
+    wine32:i386 \
+    wine64 \
+    xvfb \
+    xauth \
+    p7zip-full \
+    osslsigncode \
+    apktool \
+    yara \
+    && update-ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 22
+RUN curl -fsSL --http1.1 --retry 5 --retry-all-errors https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Ghidra Headless (NSA official release)
+ENV GHIDRA_VERSION=11.3.1
+ENV GHIDRA_HOME=/opt/ghidra
+ARG GHIDRA_SHA256=""
+RUN curl -fsSL --http1.1 --retry 8 --retry-all-errors --retry-delay 5 "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_20250219.zip" -o /tmp/ghidra.zip \
+    && if [ -n "$GHIDRA_SHA256" ]; then echo "${GHIDRA_SHA256}  /tmp/ghidra.zip" | sha256sum -c -; fi \
+    && unzip -q /tmp/ghidra.zip -d /opt \
+    && mv /opt/ghidra_* /opt/ghidra \
+    && rm -f /tmp/ghidra.zip
+
+# JADX (Android DEX/JAR decompiler)
+ENV JADX_VERSION=1.5.1
+ENV JADX_HOME=/opt/jadx
+ARG JADX_SHA256=""
+RUN curl -fsSL --http1.1 --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/skylot/jadx/releases/download/v${JADX_VERSION}/jadx-${JADX_VERSION}.zip" -o /tmp/jadx.zip \
+    && if [ -n "$JADX_SHA256" ]; then echo "${JADX_SHA256}  /tmp/jadx.zip" | sha256sum -c -; fi \
+    && mkdir -p /opt/jadx \
+    && unzip -q /tmp/jadx.zip -d /opt/jadx \
+    && chmod +x /opt/jadx/bin/jadx \
+    && ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx \
+    && rm -f /tmp/jadx.zip
+
+RUN useradd --create-home --shell /bin/bash --uid 10001 jedi
+
+WORKDIR /opt/jedi-worker
+COPY jedi-worker.mjs /opt/jedi-worker/jedi-worker.mjs
+COPY pe_extract.py /opt/jedi-worker/pe_extract.py
+COPY ghidra /opt/jedi-worker/ghidra
+
+RUN mkdir -p /home/jedi/tools/bin /home/jedi/tools/python/bin /home/jedi/tools/npm/bin /home/jedi/tools/cargo/bin /home/jedi/tools/go \
+    && chown -R jedi:jedi /opt/jedi-worker /home/jedi/tools
+
+ENV JEDI_TOOLS_DIR=/home/jedi/tools \
+    PIP_TARGET=/home/jedi/tools/python \
+    NPM_CONFIG_PREFIX=/home/jedi/tools/npm \
+    CARGO_HOME=/home/jedi/tools/cargo \
+    GOPATH=/home/jedi/tools/go \
+    GOBIN=/home/jedi/tools/bin \
+    PYTHONPATH=/home/jedi/tools/python \
+    PATH="/home/jedi/tools/bin:/home/jedi/tools/python/bin:/home/jedi/tools/npm/bin:/home/jedi/tools/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+USER jedi
+CMD ["node", "/opt/jedi-worker/jedi-worker.mjs"]

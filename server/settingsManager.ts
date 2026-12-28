@@ -4,7 +4,7 @@ import type {
   JediWorkerPreferences,
 } from '../src/types/audit.ts';
 import { getJediStore, type JediStore } from './storage.ts';
-import { assertResolvedHostIsSafe, readResponseTextCapped, validateSafeHttpUrl } from './urlSafety.ts';
+import { validateSafeHttpUrl } from './urlSafety.ts';
 
 const PREFS_KEY = 'jedi_runtime_preferences_v1';
 
@@ -194,64 +194,4 @@ export function resetJediPreferences(store?: JediStore): JediRuntimePreferences 
   };
   s.setSetting(PREFS_KEY, next);
   return next;
-}
-
-export async function testOllamaConnection(explicitUrl?: string, store?: JediStore): Promise<{
-  reachable: boolean;
-  baseUrl: string;
-  models: string[];
-  detail: string;
-}> {
-  const prefs = getJediPreferences(store);
-  const raw = explicitUrl !== undefined ? explicitUrl : prefs.ollamaBaseUrl;
-  const baseUrl = sanitizeHttpUrl(raw || 'http://127.0.0.1:11434', false);
-  const parsed = validateSafeHttpUrl(baseUrl, { allowLocal: true, label: 'Ollama' });
-  await assertResolvedHostIsSafe(parsed.hostname, { allowLocal: true });
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
-  try {
-    const resp = await fetch(`${baseUrl}/api/tags`, {
-      redirect: 'manual',
-      signal: controller.signal,
-    });
-    if (resp.status >= 300 && resp.status < 400) {
-      await resp.body?.cancel().catch(() => undefined);
-      return {
-        reachable: false,
-        baseUrl,
-        models: [],
-        detail: `Redirection HTTP ${resp.status} refusée pour ${baseUrl}`,
-      };
-    }
-    if (!resp.ok) {
-      await resp.body?.cancel().catch(() => undefined);
-      return {
-        reachable: false,
-        baseUrl,
-        models: [],
-        detail: `Ollama a répondu HTTP ${resp.status} sur ${baseUrl}`,
-      };
-    }
-    const text = await readResponseTextCapped(resp, 512 * 1024);
-    const json = JSON.parse(text) as { models?: Array<{ name?: string }> };
-    const models = Array.isArray(json.models)
-      ? json.models.map((m) => String(m?.name || '')).filter(Boolean)
-      : [];
-    return {
-      reachable: true,
-      baseUrl,
-      models,
-      detail: `${models.length} modèle(s) local(aux) détecté(s) sur ${baseUrl}`,
-    };
-  } catch (err: unknown) {
-    return {
-      reachable: false,
-      baseUrl,
-      models: [],
-      detail: err instanceof Error ? `Injoignable (${err.message})` : `Ollama injoignable sur ${baseUrl}`,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
 }

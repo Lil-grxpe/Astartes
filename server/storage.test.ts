@@ -122,36 +122,6 @@ function makeLargeAtlasProject(id: string, nodeCount: number): SoftwareProject {
   };
 }
 
-test('saveAtlasProject preserves existing full display graph when preserveDisplayGraph is set', async () => {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-preserve-graph-'));
-  const store = new JediStore(tmpDir);
-  try {
-    const fullProject = makeLargeAtlasProject('proj-preserve-1', 260);
-    const savedCompact = store.saveAtlasProject(fullProject);
-    assert.equal(savedCompact.nodes.length, 200);
-    assert.equal(store.getAtlasDisplayGraph('proj-preserve-1')?.totalNodes, 260);
-
-    const reloaded = store.getAtlasProject('proj-preserve-1');
-    assert.ok(reloaded);
-    assert.equal(reloaded.nodes.length, 200);
-
-    store.saveAtlasProject(
-      { ...reloaded, description: 'Updated via emulate/import' },
-      undefined,
-      { preserveDisplayGraph: true },
-    );
-    assert.equal(store.getAtlasDisplayGraph('proj-preserve-1')?.totalNodes, 260);
-
-    // If no display graph exists yet, preserveDisplayGraph must still build one.
-    const legacy = makeLargeAtlasProject('proj-legacy-1', 12);
-    store.saveAtlasProject(legacy, undefined, { preserveDisplayGraph: true });
-    assert.equal(store.getAtlasDisplayGraph('proj-legacy-1')?.totalNodes, 12);
-  } finally {
-    store.close();
-    await fs.rm(tmpDir, { recursive: true, force: true });
-  }
-});
-
 test('pruneOrphanArtifacts tracks structured JSON references across atlas, audits, and workers', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jedi-prune-test-'));
   const store = new JediStore(tmpDir);

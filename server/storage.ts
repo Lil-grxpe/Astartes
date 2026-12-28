@@ -5,9 +5,6 @@ import { DatabaseSync } from 'node:sqlite';
 import type {
   SoftwareProject,
 } from '../src/types/architecture.ts';
-import { buildCompactAtlasProject } from './atlasCompaction.ts';
-import { buildDisplayGraph } from './atlasDisplayGraph.ts';
-import type { DisplayGraph } from './atlasDisplayGraph.ts';
 import type {
   AuditRunResult,
   EvidenceLevel,
@@ -88,8 +85,6 @@ export class JediStore {
   readonly artifactsDir: string;
   readonly toolsDir: string;
   private db: DatabaseSync;
-  // Évite de re-parser plusieurs dizaines de Mo de JSON à chaque page du graphe.
-  private displayGraphCache = new Map<string, DisplayGraph>();
 
   constructor(baseDir?: string) {
     this.baseDir = path.resolve(baseDir || process.env.JEDI_STORE_DIR || path.join(process.cwd(), '.jedi-store'));
@@ -766,17 +761,14 @@ export class JediStore {
   saveAtlasProject(
     project: SoftwareProject,
     codeByNodeId?: Record<string, string>,
-    options?: { preserveDisplayGraph?: boolean },
+    _options?: { preserveDisplayGraph?: boolean },
   ): SoftwareProject {
     const now = new Date().toISOString();
-    // Ne persiste que la vue graphe compacte (200 nœuds / 600 arêtes max, métadonnées
-    // allégées) : les gros binaires produisent des payloads de plusieurs centaines de Mo
-    // qui bloquaient SQLite et dépassaient la limite de réponse du client desktop.
-    const stored: SoftwareProject = buildCompactAtlasProject({
+    const stored: SoftwareProject = {
       ...project,
       isCustom: true,
       storedLocally: true,
-    });
+    };
 
     this.db
       .prepare(
@@ -811,68 +803,7 @@ export class JediStore {
       }
     }
 
-    // Graphe d'affichage complet (tous les nœuds, métadonnées bornées) servi par
-    // pages au desktop : le payload projet ci-dessus reste volontairement compact.
-    // Ne pas écraser un graphe complet existant lorsqu'une mutation ré-enregistre
-    // une vue compacte rechargée via getAtlasProject (ATL-03).
-    const shouldRebuildDisplay =
-      !options?.preserveDisplayGraph ||
-      !this.db
-        .prepare(`SELECT 1 FROM atlas_display_graphs WHERE project_id = ?`)
-        .get(stored.id);
-    if (shouldRebuildDisplay) {
-      const display = buildDisplayGraph({ ...project, id: stored.id });
-      this.saveAtlasDisplayGraph(stored.id, display);
-    }
-
     return stored;
-  }
-
-  private cacheDisplayGraph(projectId: string, graph: DisplayGraph): void {
-    this.displayGraphCache.delete(projectId);
-    this.displayGraphCache.set(projectId, graph);
-    while (this.displayGraphCache.size > 2) {
-      const oldest = this.displayGraphCache.keys().next().value;
-      if (oldest === undefined) break;
-      this.displayGraphCache.delete(oldest);
-    }
-  }
-
-  saveAtlasDisplayGraph(projectId: string, graph: DisplayGraph): void {
-    this.cacheDisplayGraph(projectId, graph);
-    this.db
-      .prepare(
-        `INSERT INTO atlas_display_graphs (project_id, payload_json, node_count, edge_count, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(project_id) DO UPDATE SET
-           payload_json = excluded.payload_json,
-           node_count = excluded.node_count,
-           edge_count = excluded.edge_count,
-           updated_at = excluded.updated_at`,
-      )
-      .run(
-        projectId,
-        JSON.stringify(graph),
-        graph.totalNodes,
-        graph.totalEdges,
-        new Date().toISOString(),
-      );
-  }
-
-  getAtlasDisplayGraph(projectId: string): DisplayGraph | null {
-    const cached = this.displayGraphCache.get(projectId);
-    if (cached) return cached;
-    const row = this.db
-      .prepare(`SELECT payload_json FROM atlas_display_graphs WHERE project_id = ?`)
-      .get(projectId) as { payload_json?: string } | undefined;
-    if (!row?.payload_json) return null;
-    try {
-      const graph = JSON.parse(row.payload_json) as DisplayGraph;
-      this.cacheDisplayGraph(projectId, graph);
-      return graph;
-    } catch {
-      return null;
-    }
   }
 
   listAtlasProjectSummaries(limit = 50): AtlasProjectSummary[] {
@@ -935,7 +866,6 @@ export class JediStore {
   }
 
   deleteAtlasProject(projectId: string): boolean {
-    this.displayGraphCache.delete(projectId);
     const info = this.db.prepare(`DELETE FROM atlas_projects WHERE id = ?`).run(projectId);
     return Number(info.changes) > 0;
   }

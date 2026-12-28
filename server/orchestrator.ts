@@ -16,24 +16,16 @@ import type {
   WebProbeReport,
 } from '../src/types/audit.ts';
 import { detectLanguageFromCode, parseArchitectureContext } from '../src/utils/auditLogic.ts';
-import { softwareProjectToArchitectureContext } from '../src/utils/workspaceBridge.ts';
 import { sliceProgramAst, validateTestCodeSyntax } from './astSlicer.ts';
 import { analyzeCvesPostSlice } from './cveAnalyzer.ts';
-import { generateAuditDiagrams } from './diagramGenerator.ts';
 import { runCoverageGuidedFuzzing } from './fuzzEngine.ts';
-import {
-  analyzeSandboxFailures,
-  generateTargetedTests,
-} from './geminiAnalyzer.ts';
 import { collectAuditLimitations } from './limitations.ts';
-import { getProvidersSnapshot } from './llmProvidersRouter.ts';
 import { executeInSandbox } from './sandboxRunner.ts';
 import { isSandboxNetworkIsolationEnabled } from './sandboxNetworkPolicy.ts';
 import { getJediPreferences } from './settingsManager.ts';
 import { getJediStore, type JediStore } from './storage.ts';
-import { dispatchSubagents } from './subagentDispatcher.ts';
-import { probeWebRoutesInSandbox } from './webApiSandbox.ts';
 import { computeConsolidatedVerdict } from './workerManager.ts';
+import { extractArchitectureEgoGraph } from '../src/utils/auditLogic.ts';
 
 export interface OrchestratedAuditRequest {
   projectName: string;
@@ -63,10 +55,9 @@ export interface OrchestratedAuditRequest {
   onProgress?: (event: AuditPipelineProgress) => void;
 }
 
-function isProviderActive(providerId: string): boolean {
-  const snapshot = getProvidersSnapshot();
-  const prov = snapshot.providers.find((p) => p.id === providerId);
-  return Boolean(prov?.configured);
+function isProviderActive(_providerId: string): boolean {
+  // Jedi-REA est sans SDK LLM embarqué : le client MCP apporte son propre modèle.
+  return false;
 }
 
 /**
@@ -384,7 +375,10 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
     const atlasProj = store.getAtlasProject(request.workspaceProjectId);
     if (atlasProj) {
       if (!architectureRaw.trim()) {
-        architectureRaw = softwareProjectToArchitectureContext(atlasProj).rawInput;
+        architectureRaw = atlasProj.edges
+          .slice(0, 40)
+          .map((e) => `${e.source} -> ${e.target}`)
+          .join('\n');
       }
       if (!sourceCode.trim() && request.workspaceNodeId) {
         const nodeCode = store.getAtlasNodeCode(atlasProj.id, request.workspaceNodeId);
@@ -431,36 +425,47 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
 
   const fullArchitecture = parseArchitectureContext(architectureRaw, request.targetFunction);
 
-  // Step 1: Dispatch specialized subagents (slice-navigator + tool-researcher + sandbox-operator)
-  const subagentRes = await dispatchSubagents({
-    runId,
-    language,
-    sourceCode,
-    fullArchitecture,
-    targetFunction: request.targetFunction,
-    suspicionNotes: request.suspicionNotes ?? '',
-    binaryBuffer,
-    binaryPath,
-    artifactId,
-    binaryFileName,
-    subagentProviderId,
-    subagentModelId,
-    offlineOnly: effectiveOfflineOnly,
-    allowToolInstall: effectiveAllowToolInstall,
-  });
-
-  const {
-    focusedArchitecture,
-    gpsTraces,
-    binaryInspection,
-    astSlice,
-    toolResearch,
-    sandboxCommands,
-    subagentTasks,
-    llmSliceCode,
-    reBriefing,
-    llmContextStats,
-  } = subagentRes;
+  // Step 1: Deterministic local AST slice & architecture ego-graph (no fake internal LLM subagents)
+  const focusedBase = extractArchitectureEgoGraph(fullArchitecture, request.targetFunction, 2);
+  const focusedArchitecture = {
+    ...focusedBase,
+    totalNodesInFullGraph: fullArchitecture.nodes.length,
+    totalEdgesInFullGraph: fullArchitecture.edges.length,
+    sliced: focusedBase.nodes.length < fullArchitecture.nodes.length,
+  };
+  const astSlice =
+    language === 'typescript' || language === 'javascript' || language === 'python' || language === 'c'
+      ? await sliceProgramAst({
+          language,
+          sourceCode,
+          targetFunction: request.targetFunction,
+        })
+      : undefined;
+  const llmSliceCode = astSlice ? astSlice.minimalCompilableSlice : sourceCode.slice(0, 4000);
+  const gpsTraces: AuditRunResult['gpsTraces'] = [];
+  const binaryInspection = undefined as AuditRunResult['binaryInspection'];
+  const toolResearch: NonNullable<AuditRunResult['toolResearch']> = {
+    targetFormat: language === 'binary' ? 'binaire' : `source:${language}`,
+    providerId: 'local-engine',
+    modelId: 'jedi-deterministic-linux',
+    recommendedTools: [],
+    suggestedCommands: [],
+    sources: [],
+    summary: 'Exécution locale déterministe sans recherche web externe.',
+    usedWebSearch: false,
+  };
+  const sandboxCommands: AuditRunResult['sandboxCommands'] = [];
+  const subagentTasks: AuditRunResult['subagentTasks'] = [];
+  const fullArtifactBytes = binaryBuffer?.length ?? Buffer.byteLength(sourceCode, 'utf8');
+  const sliceSentBytes = Buffer.byteLength(llmSliceCode, 'utf8');
+  const llmContextStats = {
+    fullArtifactBytes,
+    sliceSentBytes,
+    reductionPct: fullArtifactBytes > 0 ? Math.max(0, Math.round((1 - sliceSentBytes / fullArtifactBytes) * 100)) : 0,
+    fullArchitectureBytes: Buffer.byteLength(architectureRaw, 'utf8'),
+    focusedArchitectureBytes: Buffer.byteLength(focusedArchitecture.rawInput || '', 'utf8'),
+  };
+  void effectiveAllowToolInstall;
 
   // Step 2: Coverage-Guided Greybox Fuzzing + Automatic Shrinking (works 100% locally!)
   let fuzzReport: FuzzCampaignReport | undefined;
@@ -523,67 +528,23 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
         )}`
       : '';
 
-  if (useLlm) {
-    emit({
-      stage: 'generation',
-      message: `Orchestrateur (${providerId}/${modelId}) : synthèse sur slice strict (${llmContextStats.reductionPct}% réduit)`,
-      detail: fuzzReport
-        ? `Fuzzer greybox : ${fuzzReport.totalExecutions} execs · ${fuzzReport.counterExamples.length} contre-exemple(s) minimisé(s)`
-        : `Outils recommandés : ${toolResearch.recommendedTools.map((t) => t.name).join(', ')}`,
-    });
-
-    generated = await generateTargetedTests({
-      providerId,
-      modelId,
-      language,
-      profile,
-      // CRITICAL: Pass ONLY the minimal AST slice (or ABI hints in binary mode) — NEVER the full source/binary!
-      sourceCode: language === 'binary' ? sourceCode : llmSliceCode,
-      architecture: focusedArchitecture,
-      binaryInspection,
-      targetFunction: request.targetFunction,
-      suspicionNotes: `${request.suspicionNotes ?? ''}${fuzzHints}${cmdHints}${reBriefing?.formattedPrompt ? `\n\n${reBriefing.formattedPrompt.slice(0, 1800)}` : ''}`.trim(),
-    });
-
-    // Syntax dry-run guardrail (Section 8.2): check before consuming sandbox cycles
-    if (language !== 'binary') {
-      const syntaxCheck = await validateTestCodeSyntax({
+  emit({
+    stage: 'generation',
+    message: 'Synthèse déterministe locale depuis le slice AST & les contre-exemples fuzzer',
+    detail: `${fuzzReport?.counterExamples.length ?? 0} contre-exemple(s) minimisé(s) convertis en tests exécutables`,
+  });
+  generated = buildDeterministicOfflineSuite({
+    language,
+    targetFunction: request.targetFunction,
+    astSlice:
+      astSlice ??
+      (await sliceProgramAst({
         language,
-        testCode: generated.testCode,
         sourceCode,
-      });
-      if (!syntaxCheck.valid && astSlice) {
-        const fallback = buildDeterministicOfflineSuite({
-          language,
-          targetFunction: request.targetFunction,
-          astSlice,
-          fuzzReport,
-        });
-        generated = {
-          ...fallback,
-          analysisNotes: `${fallback.analysisNotes} (Garde-fou AST activé suite à erreur syntaxe LLM : ${syntaxCheck.errors[0] ?? 'inconnue'})`,
-        };
-      }
-    }
-  } else {
-    emit({
-      stage: 'generation',
-      message: 'Synthèse déterministe locale depuis le slice AST & les contre-exemples fuzzer',
-      detail: `${fuzzReport?.counterExamples.length ?? 0} contre-exemple(s) minimisé(s) convertis en tests exécutables`,
-    });
-    generated = buildDeterministicOfflineSuite({
-      language,
-      targetFunction: request.targetFunction,
-      astSlice:
-        astSlice ??
-        (await sliceProgramAst({
-          language,
-          sourceCode,
-          targetFunction: request.targetFunction,
-        })),
-      fuzzReport,
-    });
-  }
+        targetFunction: request.targetFunction,
+      })),
+    fuzzReport,
+  });
 
   subagentTasks.push({
     id: 'SUB-05',
@@ -626,48 +587,7 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
   });
 
   // Closed-loop 1-shot LLM harness repair if the test harness itself failed to load/compile
-  if (useLlm && isHarnessLoaderFailure(sandboxRes.rawOutput, sandboxRes.results)) {
-    emit({
-      stage: 'execution',
-      message: 'Boucle fermée : auto-réparation du harnais suite à une erreur de compilation/import',
-      detail: sandboxRes.rawOutput.slice(0, 140),
-    });
-    try {
-      const repaired = await generateTargetedTests({
-        providerId,
-        modelId,
-        language,
-        profile,
-        sourceCode: language === 'binary' ? sourceCode : llmSliceCode,
-        architecture: focusedArchitecture,
-        binaryInspection,
-        targetFunction: request.targetFunction,
-        suspicionNotes: `${request.suspicionNotes ?? ''}\n\nERREUR HARNAIS SANDBOX À CORRIGER IMPÉRATIVEMENT (ne pas confondre avec un bug cible) :\n${sandboxRes.rawOutput.slice(0, 1200)}`.trim(),
-      });
-      const syntaxOk =
-        language === 'binary'
-          ? true
-          : (await validateTestCodeSyntax({ language, testCode: repaired.testCode, sourceCode })).valid;
-      if (syntaxOk && repaired.testCode.trim()) {
-        const retrySandbox = await executeInSandbox({
-          language,
-          sourceCode,
-          testCode: repaired.testCode,
-          scenarios: repaired.scenarios,
-          binaryBuffer,
-          binaryPath,
-          binaryFileName,
-          options: sandboxOptions,
-        });
-        if (!isHarnessLoaderFailure(retrySandbox.rawOutput, retrySandbox.results)) {
-          generated = repaired;
-          sandboxRes = retrySandbox;
-        }
-      }
-    } catch {
-      // keep initial sandbox result if repair fails
-    }
-  }
+  // Auto-réparation LLM embarquée retirée avec geminiAnalyzer.
 
   emit({
     stage: 'analysis',
@@ -675,77 +595,13 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
     detail: `${sandboxRes.results.filter((r) => r.status !== 'passed').length} échec(s) sandbox · ${fuzzReport?.counterExamples.length ?? 0} contre-exemple(s) fuzzer`,
   });
 
-  let analysis: { executiveSummary: string; bugReports: BugReportItem[] };
-  if (useLlm && sandboxRes.results.some((r) => r.status !== 'passed')) {
-    analysis = await analyzeSandboxFailures({
-      providerId,
-      modelId,
-      language,
-      // Pass ONLY the minimal slice to failure analysis too!
-      sourceCode: language === 'binary' ? sourceCode : llmSliceCode,
-      architecture: focusedArchitecture,
-      binaryInspection,
-      targetFunction: request.targetFunction,
-      suspicionNotes: request.suspicionNotes ?? '',
-      testResults: sandboxRes.results,
-      rawRunnerOutput: sandboxRes.rawOutput,
-    });
-  } else {
-    analysis = buildDeterministicBugReports({
-      targetFunction: request.targetFunction,
-      testResults: sandboxRes.results,
-      fuzzReport,
-      dependencyNames: focusedArchitecture.nodes.map((n) => n.name),
-    });
-  }
-
-  // Local confined HTTP route & OpenAPI probe (when HTTP handlers/specs exist in source)
-  let webProbeReport: WebProbeReport | undefined;
-  if (language === 'typescript' || language === 'javascript' || language === 'python') {
-    try {
-      webProbeReport = await Promise.race([
-        probeWebRoutesInSandbox({
-          language,
-          sourceCode,
-          timeoutMs: 6500,
-        }),
-        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 7000)),
-      ]);
-    } catch {
-      // non-blocking web probe
-    }
-  }
-
-  // Merge any proven loopback web vulnerabilities into bugReports when not already reported
-  if (webProbeReport?.findings) {
-    for (const wf of webProbeReport.findings) {
-      if (!wf.vulnerable) continue;
-      const alreadyMentioned = analysis.bugReports.some(
-        (b) => b.failingInput.includes(wf.path) || b.title.includes(wf.path),
-      );
-      if (!alreadyMentioned) {
-        analysis.bugReports.push({
-          id: `BUG-WEB-${String(analysis.bugReports.length + 1).padStart(2, '0')}`,
-          testId: wf.id,
-          title: `Vulnérabilité HTTP détectée en sonde loopback (${wf.method} ${wf.path})`,
-          severity: 'elevee',
-          category: `Web Probe (${wf.probeKind})`,
-          affectedFunction: request.targetFunction,
-          dependencyImpact: focusedArchitecture.nodes.map((n) => n.name).slice(0, 4),
-          rootCause: wf.detail,
-          reproductionSteps: [
-            `Démarrer l’application confinée sur 127.0.0.1`,
-            `Envoyer la sonde ${wf.probeKind} sur ${wf.method} ${wf.path}`,
-          ],
-          failingInput: `${wf.method} ${wf.path} (${wf.probeKind})`,
-          observedBehavior: `HTTP ${wf.statusCode} — ${wf.detail}`,
-          expectedBehavior: 'Rejet sécurisé (400/403) sans fuite d’erreur interne ni écho non échappé.',
-          recommendedPatch: `// Valider et assainir les paramètres entrants sur ${wf.method} ${wf.path}`,
-          confidenceNote: `Preuve directe par sonde HTTP loopback confinée (status ${wf.statusCode}).`,
-        });
-      }
-    }
-  }
+  const analysis = buildDeterministicBugReports({
+    targetFunction: request.targetFunction,
+    testResults: sandboxRes.results,
+    fuzzReport,
+    dependencyNames: focusedArchitecture.nodes.map((n) => n.name),
+  });
+  const webProbeReport: WebProbeReport | undefined = undefined;
 
   // Post-analysis CVE recognition (OSV + NVD + Firecrawl local if enabled)
   let cveFindings: CveFinding[] = [];
@@ -787,7 +643,6 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
     new Set([
       ...sandboxRes.toolsInstalled,
       ...(sandboxRes.isolation.loopbackEnabled ? ['loopback-http-tcp-mock'] : []),
-      ...(webProbeReport?.booted ? [`web-probe(${webProbeReport.probesExecuted} HTTP)`] : []),
       ...toolResearch.recommendedTools
         .filter((t) => t.installStatus === 'installed')
         .map((t) => `installed:${t.packageName}`),
@@ -860,7 +715,7 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
     totalDurationMs: Date.now() - pipelineStart,
   };
 
-  rawResult.diagrams = generateAuditDiagrams(rawResult);
+  rawResult.diagrams = [];
   rawResult.workerJobs = [];
   rawResult.consolidatedVerdict = computeConsolidatedVerdict(rawResult);
 

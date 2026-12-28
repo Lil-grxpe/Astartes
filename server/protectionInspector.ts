@@ -1,8 +1,44 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { detectPackerSignature } from '../src/utils/binaryUnpacker.ts';
 import { analyzeElfBinaryComplete, isElfBinary } from '../src/utils/elfAnalyzer.ts';
 import { analyzePeBinaryComplete, computeShannonEntropy, isPeBinary } from '../src/utils/peAnalyzer.ts';
+
+const PACKER_SIGNATURES: Array<{ name: string; marker: string; unpackableOffline: boolean; details: string }> = [
+  { name: 'UPX', marker: 'UPX!', unpackableOffline: true, details: 'Marqueur UPX! détecté (unpacking possible hors-ligne via upx -d).' },
+  { name: 'VMProtect', marker: '.vmp0', unpackableOffline: false, details: 'Section VMProtect (.vmp0) détectée (virtualisation lourde).' },
+  { name: 'Themida/WinLicense', marker: '.themida', unpackableOffline: false, details: 'Marqueur Themida/WinLicense détecté (protection VM lourde).' },
+  { name: 'ASPack', marker: '.aspack', unpackableOffline: true, details: 'Section ASPack détectée (compresseur PE).' },
+  { name: 'MPRESS', marker: '.MPRESS1', unpackableOffline: true, details: 'Section MPRESS détectée (compresseur PE).' },
+  { name: 'PECompact', marker: 'PEC2', unpackableOffline: true, details: 'Marqueur PECompact (PEC2) détecté.' },
+  { name: 'PyInstaller', marker: 'MEI\x0c\x0b\x0a\x0b\x0e', unpackableOffline: true, details: 'Archive PyInstaller détectée.' },
+  { name: 'Inno Setup', marker: 'Inno Setup', unpackableOffline: true, details: 'Installeur Inno Setup détecté (extraction via innoextract).' },
+  { name: 'NSIS', marker: 'NullsoftInst', unpackableOffline: true, details: 'Installeur NSIS détecté (extraction via 7z).' },
+];
+
+function detectPackerSignatureLite(u8: Uint8Array): {
+  isPacked: boolean;
+  packerName: string | null;
+  unpackableOffline: boolean;
+  details: string;
+} {
+  const view = Buffer.from(u8.buffer, u8.byteOffset, Math.min(u8.byteLength, 2 * 1024 * 1024)).toString('latin1');
+  for (const sig of PACKER_SIGNATURES) {
+    if (view.includes(sig.marker)) {
+      return {
+        isPacked: true,
+        packerName: sig.name,
+        unpackableOffline: sig.unpackableOffline,
+        details: sig.details,
+      };
+    }
+  }
+  return {
+    isPacked: false,
+    packerName: null,
+    unpackableOffline: false,
+    details: 'Aucune signature de packer connue dans les 2 premiers Mio.',
+  };
+}
 
 const ANTI_DEBUG_INDICATORS = [
   'ptrace',
@@ -82,7 +118,7 @@ export async function inspectProtectionSurface(filePath: string): Promise<Protec
   const bytes = await fs.readFile(resolved);
   const u8 = new Uint8Array(bytes);
 
-  const packer = detectPackerSignature(u8);
+  const packer = detectPackerSignatureLite(u8);
   const sample = u8.subarray(0, Math.min(u8.length, 256 * 1024));
   const overallEntropy = Number(computeShannonEntropy(sample).toFixed(2));
 

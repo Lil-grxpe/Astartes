@@ -1,7 +1,4 @@
-import { Type } from '@google/genai';
 import type { BugSeverity, CveFinding, SupportedLanguage } from '../src/types/audit.ts';
-import { runDeepWebResearch } from './deepWebResearch.ts';
-import { generateStructuredWithProvider, getProvidersSnapshot } from './llmProvidersRouter.ts';
 import type { JediStore } from './storage.ts';
 
 export interface PackageFingerprint {
@@ -474,59 +471,8 @@ export async function analyzeCvesPostSlice(params: {
     }
   }
 
-  let deepWebEngine = 'none';
+  const deepWebEngine = 'none';
   const deepWebSources: Array<{ title: string; uri: string }> = [];
-  const topRefs = findings
-    .filter((f) => f.references.length > 0 && !f.cveId.includes('Analogue'))
-    .slice(0, 2)
-    .map((f) => f.references[0]);
-
-  if (topRefs.length > 0) {
-    const webRes = await runDeepWebResearch({
-      urls: topRefs,
-      store: params.store,
-      providerId: params.providerId,
-      modelId: params.modelId,
-    });
-    deepWebEngine = webRes.engineUsed;
-    for (const doc of webRes.documents) {
-      deepWebSources.push({ title: doc.title || doc.url, uri: doc.url });
-    }
-    const scraped = webRes.documents[0];
-    if (scraped && params.providerId && params.modelId && findings[0]) {
-      const snap = getProvidersSnapshot();
-      const prov = snap.providers.find((p) => p.id === params.providerId);
-      if (prov?.configured) {
-        try {
-          const parsed = await generateStructuredWithProvider<{
-            certainty?: string;
-            codeComparison?: string;
-          }>({
-            providerId: params.providerId,
-            modelId: params.modelId,
-            prompt: `Compare ce bulletin CVE avec le slice de code cible et réponds en JSON { "certainty": "confirmed"|"probable", "codeComparison": "1-2 phrases précises" }.\n\nCVE (${findings[0].cveId}):\n${scraped.markdown.slice(0, 2500)}\n\nSLICE (${params.targetFunction}):\n${params.sourceCode.slice(0, 3500)}`,
-            googleResponseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                certainty: { type: Type.STRING },
-                codeComparison: { type: Type.STRING },
-              },
-              required: ['certainty', 'codeComparison'],
-            },
-          });
-          if (parsed.codeComparison) {
-            findings[0].codeComparison = parsed.codeComparison;
-            if (parsed.certainty === 'confirmed' || parsed.certainty === 'probable') {
-              findings[0].certainty = parsed.certainty;
-            }
-            findings[0].sourceEngine = webRes.firecrawlReachable ? 'firecrawl' : findings[0].sourceEngine;
-          }
-        } catch {
-          // keep deterministic advisory summary
-        }
-      }
-    }
-  }
 
   const versionedPackagesCount = fingerprints.filter((f) => Boolean(f.version)).length;
   const unpinnedPackagesCount = fingerprints.length - versionedPackagesCount;
