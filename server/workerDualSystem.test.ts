@@ -60,9 +60,8 @@ test('System 1 + System 2 dual-system dispatch, atomic worker claim, and consoli
 
     assert.ok(audit.limitations?.some((l) => l.id === 'LIM-LANG-RUNTIME'));
 
-    const recs = recommendWorkerJobsForAudit(audit, 'https://staging.example.test');
+    const recs = recommendWorkerJobsForAudit(audit);
     assert.ok(recs.some((r) => r.kind === 'toolchain_test' && r.requiredCapabilities.includes('rust')));
-    assert.ok(recs.some((r) => r.kind === 'playwright_crawl' && r.requiredCapabilities.includes('playwright')));
 
     // Register a System 2 Heavy Worker node
     const worker = store.upsertWorkerNode({
@@ -70,8 +69,8 @@ test('System 1 + System 2 dual-system dispatch, atomic worker claim, and consoli
       name: 'Docker Heavy Runner',
       hostname: 'linux-worker-vm',
       platform: 'linux-x64',
-      capabilities: ['rust', 'ghidra', 'playwright'],
-      versions: { rust: 'rustc 1.84.0', ghidra: '11.3.1', playwright: 'chromium-headless' },
+      capabilities: ['rust', 'ghidra'],
+      versions: { rust: 'rustc 1.84.0', ghidra: '11.3.1' },
     });
     assert.equal(worker.status, 'online');
 
@@ -79,8 +78,7 @@ test('System 1 + System 2 dual-system dispatch, atomic worker claim, and consoli
     const { createdJobs } = dispatchWorkerJobsForAudit({
       store,
       audit,
-      kinds: ['toolchain_test', 'playwright_crawl'],
-      stagingUrl: 'https://staging.example.test',
+      kinds: ['toolchain_test', 'ghidra_decompile'],
     });
     assert.equal(createdJobs.length, 2);
 
@@ -117,32 +115,28 @@ test('System 1 + System 2 dual-system dispatch, atomic worker claim, and consoli
     assert.ok(completed1);
     mergeWorkerJobIntoAudit(store, completed1);
 
-    // Worker claims job 2 (playwright_crawl)
+    // Worker claims job 2 (ghidra_decompile)
     const claim2 = store.claimNextWorkerJob(worker.id, worker.name, worker.capabilities);
     assert.ok(claim2);
-    assert.equal(claim2.job.kind, 'playwright_crawl');
+    assert.equal(claim2.job.kind, 'ghidra_decompile');
 
     const completed2 = store.completeWorkerJob({
       jobId: claim2.job.id,
       workerId: worker.id,
       status: 'completed',
       result: {
-        summary: 'Playwright Chromium : 1 anomalie XSS détectée.',
+        summary: 'Ghidra Headless : 1 fonction décompilée.',
         exitCode: 0,
         durationMs: 850,
-        executedTools: ['Playwright Chromium'],
-        webFindings: [
+        executedTools: ['Ghidra Headless'],
+        decompiledFunctions: [
           {
-            id: 'PW-01',
-            method: 'GET',
-            path: '/?q=%3Cimg%20src%3Dx%3E',
-            probeKind: 'dom_xss_reflection',
-            statusCode: 200,
-            vulnerable: true,
-            detail: 'Charge HTML/XSS reflétée dans le DOM.',
+            name: 'compute_fee',
+            address: '0x00401000',
+            signature: 'int compute_fee(int amount)',
+            pseudoC: 'int compute_fee(int amount) { return amount > 0 ? amount * 2 : 0; }',
           },
         ],
-        screenshotsMeta: [{ url: 'https://staging.example.test', title: 'App', status: 200, consoleErrors: 0 }],
         stdout: '{}',
         stderr: '',
       },
@@ -152,11 +146,10 @@ test('System 1 + System 2 dual-system dispatch, atomic worker claim, and consoli
     assert.ok(consolidated);
 
     assert.equal(consolidated.consolidatedVerdict?.system2Status, 'completed');
-    assert.equal(consolidated.consolidatedVerdict?.playwrightFindingsCount, 1);
+    assert.equal(consolidated.consolidatedVerdict?.ghidraDecompiledCount, 1);
     assert.ok(consolidated.consolidatedVerdict?.resolvedLimitationIds.includes('LIM-LANG-RUNTIME'));
-    assert.ok(consolidated.consolidatedVerdict?.resolvedLimitationIds.includes('LIM-WEB-PROBE'));
+    assert.ok(consolidated.consolidatedVerdict?.resolvedLimitationIds.includes('LIM-BIN-DECOMPILER'));
     assert.ok(consolidated.testResults.some((t) => t.id === 'S2-RUST-01'));
-    assert.ok(consolidated.bugReports.some((b) => b.id === 'BUG-PW-PW-01'));
 
     const md = formatMarkdownReport(consolidated);
     assert.ok(md.includes('Système 2 — Worker Lourd Externe'));

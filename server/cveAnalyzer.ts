@@ -395,7 +395,7 @@ async function queryNvdKeyword(keyword: string): Promise<{ findings: CveFinding[
  * Reconnaissance de CVE post-analyse du bout de code :
  * 1. Extrait empreintes packages/versions multi-écosystèmes + motifs CWE structurels du slice analysé.
  * 2. Interroge en direct OSV.dev (/v1/querybatch) et NIST NVD v2.
- * 3. Vérifie/enrichit via Firecrawl local (ou fallback HTTP) + LLM si configuré, avec scanMeta honnête.
+ * 3. Vérifie/enrichit via fallback HTTP direct + LLM si configuré, avec scanMeta honnête.
  */
 export async function analyzeCvesPostSlice(params: {
   sourceCode: string;

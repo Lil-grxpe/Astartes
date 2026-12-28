@@ -94,7 +94,7 @@ def validate_compose(path: str, pwn_net_name: str, control_service: str | None) 
     )
     record(
         f"{path}:pwn:isolated_network_only",
-        (pwn_net_name in pwn_svc) and ("jedi-net" not in pwn_svc) and ("jedi_net" not in pwn_svc) and ("firecrawl" not in pwn_svc),
+        (pwn_net_name in pwn_svc) and ("jedi-net" not in pwn_svc) and ("jedi_net" not in pwn_svc),
         "static",
         f"jedi-pwn-worker must only join {pwn_net_name}",
     )
@@ -159,7 +159,7 @@ def validate_compose(path: str, pwn_net_name: str, control_service: str | None) 
             f"{control_service} must wire JEDI_PWN_NATIVE_EXEC and JEDI_ALLOWED_REMOTE_HOSTS",
         )
 
-    for svc_name in ("firecrawl", "playwright-service", "firecrawl-redis", "rabbitmq", "nuq-postgres"):
+    for svc_name in ("rabbitmq", "nuq-postgres"):
         svc = service_block(text, svc_name)
         record(
             f"{path}:{svc_name}:removed",
@@ -266,36 +266,6 @@ else:
                 egress_res.returncode == 0,
                 "live",
                 egress_res.stdout.strip() or egress_res.stderr.strip()[:200],
-            )
-
-            firecrawl_res = run_cmd([
-                docker_bin, "exec", "jedi-pwn-worker", "node", "-e",
-                "const net=require('net');const s=net.connect({host:'firecrawl',port:3002});"
-                "s.setTimeout(1500);"
-                "s.on('connect',()=>{console.log('REACHABLE');process.exit(1);});"
-                "s.on('error',()=>{console.log('ISOLATED');process.exit(0);});"
-                "s.on('timeout',()=>{console.log('ISOLATED_TIMEOUT');process.exit(0);});"
-            ])
-            record(
-                "docker:pwn_no_firecrawl_access",
-                firecrawl_res.returncode == 0,
-                "live",
-                firecrawl_res.stdout.strip() or firecrawl_res.stderr.strip()[:200],
-            )
-
-            redis_res = run_cmd([
-                docker_bin, "exec", "jedi-pwn-worker", "node", "-e",
-                "const net=require('net');const s=net.connect({host:'firecrawl-redis',port:6379});"
-                "s.setTimeout(1500);"
-                "s.on('connect',()=>{console.log('REACHABLE');process.exit(1);});"
-                "s.on('error',()=>{console.log('ISOLATED');process.exit(0);});"
-                "s.on('timeout',()=>{console.log('ISOLATED_TIMEOUT');process.exit(0);});"
-            ])
-            record(
-                "docker:pwn_no_redis_access",
-                redis_res.returncode == 0,
-                "live",
-                redis_res.stdout.strip() or redis_res.stderr.strip()[:200],
             )
 
             ro_res = run_cmd([

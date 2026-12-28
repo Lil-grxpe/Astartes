@@ -1,1 +1,0 @@
-{"job":{"id":"WJOB-A35257CBAE9343D9","auditId":"opencode-68d16f2d","projectName":"wrar561.exe","kind":"pe_extract","targetFunction":"main","language":"binary","status":"queued","requiredCapabilities":["pe_extract"],"payloadSummary":"pe_extract · wrar561.exe","createdAt":"2026-12-25T11:45:52.385Z"},"onlineWorkers":2}

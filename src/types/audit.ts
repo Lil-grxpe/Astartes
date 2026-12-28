@@ -474,7 +474,7 @@ export interface CveFinding {
   summary: string;
   codeComparison: string;
   references: string[];
-  sourceEngine: 'osv' | 'nvd' | 'firecrawl' | 'llm_heuristic';
+  sourceEngine: 'osv' | 'nvd' | 'llm_heuristic';
 }
 
 export interface AuditDiagramNode {
@@ -583,8 +583,6 @@ export type WorkerCapabilityId =
   | 'pwn_tools'
   | 'aflpp'
   | 'ghidra'
-  | 'playwright'
-  | 'firecrawl'
   | 'wine'
   | 'android_jvm'
   | 'pe_extract'
@@ -607,7 +605,6 @@ export type WorkerJobKind =
   | 'toolchain_test'
   | 'qemu_exec'
   | 'ghidra_decompile'
-  | 'playwright_crawl'
   | 'wine_pe'
   | 'android_apk'
   | 'pwn_analysis'
@@ -655,13 +652,6 @@ export interface GhidraDecompiledFunction {
   referencedStrings?: string[];
 }
 
-export interface PlaywrightScreenshotMeta {
-  url: string;
-  title: string;
-  status: number;
-  consoleErrors: number;
-}
-
 export interface WorkerJobResult {
   summary: string;
   exitCode: number | null;
@@ -675,7 +665,6 @@ export interface WorkerJobResult {
   renamesApplied?: string[];
   testResults?: ExecutedTestResult[];
   webFindings?: WebProbeFinding[];
-  screenshotsMeta?: PlaywrightScreenshotMeta[];
   stdout: string;
   stderr: string;
   limitations?: string[];
@@ -707,7 +696,6 @@ export interface ConsolidatedVerdictSummary {
   combinedPassed: number;
   combinedFailed: number;
   ghidraDecompiledCount: number;
-  playwrightFindingsCount: number;
   resolvedLimitationIds: string[];
   updatedAt: string;
 }

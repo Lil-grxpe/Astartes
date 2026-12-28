@@ -1,1 +1,0 @@
-BLOCKED	clang absent de l'hote et aucun kind worker libfuzzer (voir cli-libfuzzer.log, worker-kinds.txt)

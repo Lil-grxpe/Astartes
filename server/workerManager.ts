@@ -123,7 +123,7 @@ export function validateStagingUrl(rawUrl: string | undefined): string | undefin
   if (!trimmed) return undefined;
   return validateSafeHttpUrl(trimmed, {
     allowLocal: true,
-    label: 'URL de staging pour Playwright',
+    label: 'URL de staging',
   }).toString();
 }
 
@@ -147,7 +147,7 @@ export function pickQemuCapability(archRaw: string): WorkerCapabilityId {
 
 export function recommendWorkerJobsForAudit(
   audit: AuditRunResult,
-  stagingUrl?: string,
+  _stagingUrl?: string,
 ): RecommendedWorkerJobSpec[] {
   const specs: RecommendedWorkerJobSpec[] = [];
 
@@ -250,15 +250,6 @@ export function recommendWorkerJobsForAudit(
         });
       }
     }
-
-    if (audit.webProbeReport || stagingUrl) {
-      specs.push({
-        kind: 'playwright_crawl',
-        label: 'Crawl & Sondage Headless Playwright (Chromium)',
-        reason: 'Teste le rendu DOM, les erreurs console, la réflexion XSS et la navigation authentifiée réelle.',
-        requiredCapabilities: ['playwright'],
-      });
-    }
   }
 
   return specs;
@@ -273,7 +264,6 @@ export function computeConsolidatedVerdict(audit: AuditRunResult): ConsolidatedV
   const combinedFailed = [...s1Tests, ...s2Tests].filter((t) => t.status !== 'passed').length;
 
   let ghidraDecompiledCount = 0;
-  let playwrightFindingsCount = 0;
   const resolved = new Set<string>();
 
   for (const job of jobs) {
@@ -292,13 +282,6 @@ export function computeConsolidatedVerdict(audit: AuditRunResult): ConsolidatedV
       if (hasTestResults || hasExecutedTools) resolved.add('LIM-BIN-PE');
     } else if (job.kind === 'android_apk') {
       if (hasTestResults || hasExecutedTools) resolved.add('LIM-BIN-ARCHIVE');
-    } else if (job.kind === 'playwright_crawl') {
-      const findingsCount = job.result.webFindings?.length ?? 0;
-      const screenshotsCount = job.result.screenshotsMeta?.length ?? 0;
-      playwrightFindingsCount += findingsCount;
-      if (findingsCount > 0 || screenshotsCount > 0 || hasExecutedTools) {
-        resolved.add('LIM-WEB-PROBE');
-      }
     }
   }
 
@@ -325,7 +308,6 @@ export function computeConsolidatedVerdict(audit: AuditRunResult): ConsolidatedV
     combinedPassed,
     combinedFailed,
     ghidraDecompiledCount,
-    playwrightFindingsCount,
     resolvedLimitationIds: Array.from(resolved),
     updatedAt: new Date().toISOString(),
   };
@@ -408,17 +390,6 @@ export function dispatchWorkerJobsForAudit(params: {
     } else if (kind === 'android_apk') {
       requiredCapabilities = ['android_jvm'];
       payloadSummary = `Analyse APK/JAR/DEX sur ${params.audit.binaryInspection?.fileName || 'app.apk'}`;
-    } else if (kind === 'playwright_crawl') {
-      requiredCapabilities = ['playwright'];
-      const target = cleanStagingUrl || params.audit.webProbeReport?.targetUrl || '';
-      if (!target) {
-        throw new Error('Une URL de staging http(s):// est requise pour lancer un crawl Playwright.');
-      }
-      payloadSummary = `Crawl Playwright headless sur ${target}`;
-      executionPayload.stagingUrl = target;
-      if (params.authHeaderValue) {
-        executionPayload.authHeaderValue = params.authHeaderValue;
-      }
     }
 
     const job = params.store.createWorkerJob({
@@ -488,52 +459,6 @@ export function mergeWorkerJobIntoAudit(
           confidenceNote: `Preuve réelle exécutée sur le Worker ${completedJob.assignedWorkerName || 'Système 2'}.`,
         };
         mergedBugs.push(bugItem);
-      }
-    }
-
-    // 2. Merge Playwright findings into webProbeReport + BugReports
-    if (completedJob.kind === 'playwright_crawl' && completedJob.result.webFindings) {
-      const pwFindings = completedJob.result.webFindings;
-      webProbeReport = {
-        booted: true,
-        framework: webProbeReport?.framework || 'Playwright Chromium Headless (Système 2)',
-        targetUrl: completedJob.stagingUrl || webProbeReport?.targetUrl,
-        routesDiscovered: Math.max(webProbeReport?.routesDiscovered ?? 0, completedJob.result.screenshotsMeta?.length ?? 1),
-        probesExecuted: (webProbeReport?.probesExecuted ?? 0) + pwFindings.length,
-        findings: [...(webProbeReport?.findings ?? []), ...pwFindings].slice(0, 30),
-        honestNote: `Consolidé avec Playwright Chromium (Système 2) : ${pwFindings.filter((f) => f.vulnerable).length} anomalie(s) DOM/HTTP détectée(s).`,
-      };
-
-      for (const wf of pwFindings.filter((f) => f.vulnerable)) {
-        const bugId = `BUG-PW-${wf.id}`;
-        if (!mergedBugs.some((b) => b.id === bugId)) {
-          const kindLower = wf.probeKind.toLowerCase();
-          const isHeaderOnly = kindLower.includes('header') || kindLower.includes('csp') || kindLower.includes('hsts');
-          mergedBugs.push({
-            id: bugId,
-            testId: wf.id,
-            title: `[Playwright S2] ${wf.method} ${wf.path} (${wf.probeKind})`,
-            severity:
-              kindLower.includes('xss') || wf.statusCode >= 500
-                ? 'critique'
-                : isHeaderOnly
-                  ? 'moyenne'
-                  : 'elevee',
-            category: 'Sécurité Web Headless (Système 2)',
-            affectedFunction: `${wf.method} ${wf.path}`,
-            dependencyImpact: ['Navigateur Chromium / DOM'],
-            rootCause: wf.detail,
-            reproductionSteps: [
-              `Playwright headless sur ${completedJob.stagingUrl || wf.path}`,
-              `Sonde : ${wf.probeKind} -> HTTP ${wf.statusCode}`,
-            ],
-            failingInput: wf.path,
-            observedBehavior: wf.responseExcerpt || wf.detail,
-            expectedBehavior: 'Aucune exception JS console, fuite serveur ou réflexion XSS non échappée.',
-            recommendedPatch: 'Échappez les sorties DOM/HTML et appliquez un gestionnaire d’erreurs strict.',
-            confidenceNote: 'Confirmé par navigateur Chromium headless dans le Worker Système 2.',
-          });
-        }
       }
     }
   } else if (completedJob.status === 'failed') {

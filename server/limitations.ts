@@ -225,10 +225,10 @@ export function collectAuditLimitations(input: LimitationsCollectorInput): Audit
         id: 'LIM-DEEPWEB-FALLBACK',
         scope: 'deepweb',
         severity: 'degrade',
-        title: 'Firecrawl local absent : repli sur requêtes HTTP/OSV/NVD directes',
+        title: 'Repli sur requêtes HTTP/OSV/NVD directes',
         whatWasDone: 'Interrogation directe des API publiques (OSV, NVD, GitHub Advisories) et extraction HTML directe.',
-        whatCouldNotBeDone: 'Crawling profond multi-pages avec rendu JS via Firecrawl local.',
-        reason: 'Service Firecrawl externe non joignable sur l’URL configurée (par défaut http://127.0.0.1:3002).',
+        whatCouldNotBeDone: 'Crawling profond multi-pages avec rendu JS.',
+        reason: 'Aucun service de crawling externe configuré.',
       });
     }
   } else if (input.offlineOnly) {

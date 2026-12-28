@@ -957,7 +957,7 @@ export class JediStore {
     this.db.prepare(`DELETE FROM atlas_ai_renames WHERE project_id = ?`).run(projectId);
   }
 
-  // --- Jedi Settings (ex. Firecrawl local URL, préférences) ---
+  // --- Jedi Settings (préférences persistées) ---
 
   getSetting<T = unknown>(key: string): T | null {
     const row = this.db

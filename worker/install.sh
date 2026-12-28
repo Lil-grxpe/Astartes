@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# Jedi Système 2 — Installateur autonome du Worker Lourd (Docker + Firecrawl)
+# Jedi Système 2 — Installateur autonome du Worker Lourd (Docker)
 # Fonctionne aussi si le dossier worker/ est copié seul sur un VPS Linux.
 # ==============================================================================
 

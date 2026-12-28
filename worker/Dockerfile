@@ -1,4 +1,4 @@
-# Jedi-REA Lean Core Worker — minimal image (no Chromium/Playwright, no Wine, no Ghidra, no Go/Rust)
+# Jedi-REA Lean Core Worker — minimal image (no Wine, no Ghidra, no Go/Rust)
 # For Ghidra/JADX/Wine/Go/Rust/QEMU, build worker/Dockerfile.heavy via `--profile heavy`.
 FROM ubuntu:24.04
 

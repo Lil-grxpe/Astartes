@@ -1,4 +1,0 @@
-{
-  "vulnerable": true,
-  "bugType": "out_of_bounds_read"
-}

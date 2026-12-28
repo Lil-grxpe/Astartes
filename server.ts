@@ -873,7 +873,6 @@ async function startServer() {
     'toolchain_test',
     'qemu_exec',
     'ghidra_decompile',
-    'playwright_crawl',
     'wine_pe',
     'android_apk',
     'pwn_analysis',
@@ -896,8 +895,6 @@ async function startServer() {
     'qemu_arm',
     'qemu_riscv64',
     'ghidra',
-    'playwright',
-    'firecrawl',
     'wine',
     'android_jvm',
     'qemu_mips',
@@ -1036,7 +1033,7 @@ async function startServer() {
         const saved = store.saveBinaryArtifactFromBuffer(buf, safeName);
         artifactId = saved.id;
         fileName = saved.fileName;
-      } else if (kind !== 'playwright_crawl' && kind !== 'tool_install') {
+      } else if (kind !== 'tool_install') {
         res.status(400).json({ error: 'Un binaire (binaryBase64 ou artifactId pré-uploadé en streaming) est requis pour ce type de tâche worker.' });
         return;
       }
@@ -1044,8 +1041,7 @@ async function startServer() {
       const targetFunction = String(body.targetFunction || 'main').slice(0, 160);
       const arch = String(body.arch || '').toLowerCase();
       let requiredCapabilities: WorkerCapabilityId[] = ['ghidra'];
-      let jobLanguage: 'typescript' | 'javascript' | 'python' | 'binary' =
-        kind === 'playwright_crawl' ? 'typescript' : 'binary';
+      let jobLanguage: 'typescript' | 'javascript' | 'python' | 'binary' = 'binary';
       let payloadSummary = `${kind} · ${fileName || targetFunction}`;
       const executionPayload: Record<string, unknown> = {
         projectName: fileName || 'opencode-remote',
@@ -1100,18 +1096,9 @@ async function startServer() {
         payloadSummary = `tool_install · ${validated.manager}: ${validated.packages.join(', ')}`;
       }
       const stagingUrl =
-        kind === 'playwright_crawl' && typeof body.stagingUrl === 'string'
+        typeof body.stagingUrl === 'string'
           ? validateStagingUrl(body.stagingUrl)
           : undefined;
-      if (kind === 'playwright_crawl') {
-        if (!stagingUrl) {
-          res.status(400).json({ error: 'Une URL http(s):// valide (stagingUrl) est requise.' });
-          return;
-        }
-        requiredCapabilities = ['playwright'];
-        executionPayload.stagingUrl = stagingUrl;
-        payloadSummary = `${kind} · ${stagingUrl}`;
-      }
 
       const job = store.createWorkerJob({
         auditId: `opencode-${crypto.randomUUID().slice(0, 8)}`,

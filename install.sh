@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# Jedi — Script d'installation complet (Système 1 + Système 2 Docker/Firecrawl)
+# Jedi — Script d'installation complet (Système 1 + Système 2 Docker)
 # ==============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,7 +53,7 @@ OPTIONS:
                                 Composants à installer :
                                   all     = Système 1 (API/Sandbox) + Système 2 (Worker Docker)
                                   system1 = API Node + Sandbox locale Linux
-                                  system2 = Worker lourd Docker (Rust, Go, Java, PHP, QEMU, Ghidra, Playwright, Wine, Firecrawl)
+                                  system2 = Worker lourd Docker (Rust, Go, Java, PHP, QEMU, Ghidra, Wine)
   --control-url <url>           URL du serveur API Jedi pour le Worker (défaut: http://host.docker.internal:3000)
   --worker-token <token>        Jeton partagé Worker (sinon généré / récupéré automatiquement)
   --worker-name <nom>           Nom du nœud Worker affiché dans Jedi (défaut: jedi-heavy-worker-docker)
@@ -293,9 +293,9 @@ select_mode_if_needed() {
   fi
 
   printf "\n${C_BOLD}=== Installation de Jedi (OpenCode MCP + Sandbox + Workers) ===${C_RESET}\n"
-  printf "  1) Complet   — Système 1 (API/MCP/Sandbox) + Système 2 (Worker Docker + Firecrawl)\n"
+  printf "  1) Complet   — Système 1 (API/MCP/Sandbox) + Système 2 (Worker Docker)\n"
   printf "  2) Système 1 — API Node + MCP OpenCode + Sandbox locale uniquement\n"
-  printf "  3) Système 2 — Worker lourd Docker + Firecrawl uniquement\n"
+  printf "  3) Système 2 — Worker lourd Docker uniquement\n"
   local choice=""
   read -r -p "Votre choix [1/2/3] (défaut 1) : " choice || true
   case "${choice:-1}" in
@@ -403,15 +403,6 @@ install_system1() {
     ok "Jeton API local prêt (fichier api-token en 0600, non affiché)."
   else
     warn "Jeton API local non généré (l'API démarrera sans jeton local si JEDI_API_TOKEN est vide)."
-  fi
-
-  if [[ "$MODE" == "all" ]]; then
-    local existing_fc
-    existing_fc="$(get_env_value "$SCRIPT_DIR/.env" "FIRECRAWL_API_URL")"
-    if [[ -z "$existing_fc" ]]; then
-      set_env_value "$SCRIPT_DIR/.env" "FIRECRAWL_API_URL" "http://127.0.0.1:3002"
-      info "FIRECRAWL_API_URL défini sur http://127.0.0.1:3002 dans .env."
-    fi
   fi
 
   if [[ "$AUTO_YES" -eq 0 ]]; then
@@ -590,7 +581,7 @@ resolve_worker_token() {
 }
 
 install_system2() {
-  printf "\n${C_BOLD}--- Installation du Système 2 (Worker Lourd Docker + Firecrawl) ---${C_RESET}\n"
+  printf "\n${C_BOLD}--- Installation du Système 2 (Worker Lourd Docker) ---${C_RESET}\n"
   local worker_dir="$SCRIPT_DIR/worker"
   if [[ ! -f "$worker_dir/docker-compose.yml" ]]; then
     err "Fichier introuvable : $worker_dir/docker-compose.yml"
@@ -652,8 +643,8 @@ install_system2() {
   if [[ "$WITH_PWN" -eq 1 ]]; then
     pwn_label=" + Worker pwn/kernel"
   fi
-  info "Construction et démarrage de la pile Docker Système 2 (Ghidra, QEMU, Rust/Go/Java/PHP, Playwright, Wine, Firecrawl${pwn_label})..."
-  info "Le premier build télécharge Ghidra, Playwright et les toolchains (plusieurs minutes)."
+  info "Construction et démarrage de la pile Docker Système 2 (Ghidra, QEMU, Rust/Go/Java/PHP, Wine${pwn_label})..."
+  info "Le premier build télécharge Ghidra et les toolchains (plusieurs minutes)."
   docker compose "${compose_args[@]}" up -d --build
   ok "Conteneurs Système 2 démarrés."
   docker compose "${compose_args[@]}" ps
@@ -674,7 +665,6 @@ print_summary() {
     elif [[ -n "$PWN_SKIPPED_REASON" ]]; then
       printf "      Worker pwn : ignoré (%s — ajoutez GHIDRA_SHA256 puis relancez avec --with-pwn)\n" "$PWN_SKIPPED_REASON"
     fi
-    printf "      Firecrawl   : http://localhost:3002\n"
   fi
   if [[ "$RE_CORPUS_READY" -eq 1 ]]; then
     printf "  • Corpus RAG RE (scripts/re-corpus-urls.txt) : .jedi-store/re-corpus/ + .jedi-store/jedi.sqlite\n"
@@ -756,9 +746,6 @@ preflight_installation() {
   if [[ "$NO_START" -eq 0 ]]; then
     if [[ "$MODE" == "all" || "$MODE" == "system1" ]] && port_in_use 3000; then
       warn "Le port 3000 semble déjà occupé; vérifiez les conflits ou définissez JEDI_PORT."
-    fi
-    if [[ "$MODE" == "all" || "$MODE" == "system2" ]] && port_in_use 3002; then
-      warn "Le port 3002 semble déjà occupé; Firecrawl risque de ne pas démarrer."
     fi
   fi
 

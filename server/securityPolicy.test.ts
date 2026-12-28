@@ -36,7 +36,7 @@ test('assertPwnNativeExecutionAllowed gates offensive native jobs while allowing
     );
   }
 
-  for (const safeKind of ['ghidra_decompile', 'toolchain_test', 'playwright_crawl', 'pe_extract'] as const) {
+  for (const safeKind of ['ghidra_decompile', 'toolchain_test', 'pe_extract'] as const) {
     assert.doesNotThrow(() => assertPwnNativeExecutionAllowed(safeKind, {}));
   }
 });

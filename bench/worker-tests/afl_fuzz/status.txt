@@ -1,1 +1,0 @@
-BLOCKED	aucun worker n'annonce la capacite aflpp: job reste 'queued' 25 s puis annule; campagne directe dans le worker pwn: 2 crash(s) (voir direct_worker_run/)

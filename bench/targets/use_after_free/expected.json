@@ -1,6 +1,0 @@
-{
-  "vulnerable": true,
-  "bugType": "use_after_free",
-  "function": "run_task",
-  "crashingInput": ""
-}

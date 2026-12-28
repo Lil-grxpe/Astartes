@@ -1,6 +1,0 @@
-{
-  "vulnerable": true,
-  "bugType": "stack_overflow",
-  "function": "copy_input",
-  "crashingInput": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
-}

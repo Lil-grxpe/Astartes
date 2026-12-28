@@ -1,6 +1,5 @@
 # Jedi-REA Heavy Worker — optional profile (`--profile heavy`)
 # Adds OpenJDK 21, Ghidra Headless, JADX, apktool, Wine32/64, QEMU-user, Go, Rust.
-# Still excludes Playwright Chromium and Firecrawl.
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive

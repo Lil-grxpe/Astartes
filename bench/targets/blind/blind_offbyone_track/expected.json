@@ -1,4 +1,0 @@
-{
-  "vulnerable": true,
-  "bugType": "off_by_one"
-}

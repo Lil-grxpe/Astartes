@@ -80,7 +80,7 @@ for category, values in data.get("runtimes", {}).items():
         for name, available in values.items():
             print(f"{category}.{name}: {'ok' if available else 'missing'}")
     else:
-        print(f"{category}: {'ok' if available else 'missing'}")
+        print(f"{category}: {'ok' if values else 'missing'}")
 PY
   else
     cat "$HEALTH_TMP"

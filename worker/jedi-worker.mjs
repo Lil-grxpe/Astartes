@@ -2085,8 +2085,6 @@ export async function executeWorkerJob(job, executionPayload, options = {}) {
         return await runPeExtractJob(jobDir, executionPayload, controlUrl, token);
       case 'android_apk':
         return await runAndroidApkJob(jobDir, executionPayload, controlUrl, token);
-      case 'playwright_crawl':
-        throw new Error('playwright_crawl a été retiré du worker léger Jedi-REA.');
       case 'afl_fuzz':
         return await runAflFuzzJob(jobDir, executionPayload, controlUrl, token);
       case 'xref_surface':

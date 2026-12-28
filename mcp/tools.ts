@@ -142,7 +142,6 @@ const VALID_WORKER_KINDS: readonly WorkerJobKind[] = [
   'toolchain_test',
   'qemu_exec',
   'ghidra_decompile',
-  'playwright_crawl',
   'wine_pe',
   'android_apk',
   'pwn_analysis',
@@ -2758,7 +2757,7 @@ export function createJediMcpTools(ctx: {
     {
       name: 'jedi_worker',
       description:
-        'Délègue les analyses lourdes aux conteneurs Docker isolés (Ghidra, QEMU, Wine, APK, Playwright, AFL++, pwn) ou installe des outils espace utilisateur (pip/npm/cargo/go) dans le volume persistant de jedi-heavy-worker via kind="tool_install", suit ou annule les tâches.',
+        'Délègue les analyses lourdes aux conteneurs Docker isolés (Ghidra, QEMU, Wine, APK, AFL++, pwn) ou installe des outils espace utilisateur (pip/npm/cargo/go) dans le volume persistant de jedi-heavy-worker via kind="tool_install", suit ou annule les tâches.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -3187,15 +3186,14 @@ export function createJediMcpTools(ctx: {
           );
           artifactId = saved.id;
           fileName = saved.fileName;
-        } else if (kind !== 'playwright_crawl' && kind !== 'tool_install') {
+        } else if (kind !== 'tool_install') {
           throw new McpInputError('Indiquez "binaryPath", "binaryArtifactId" (ou "auditId") pour ce type de tâche worker.');
         }
 
         const targetFunction = readOptionalString(args, 'targetFunction', 160) ?? 'main';
         const arch = (readOptionalString(args, 'arch', 64) ?? '').toLowerCase();
         let requiredCapabilities: WorkerCapabilityId[] = ['ghidra'];
-        let jobLanguage: 'typescript' | 'javascript' | 'python' | 'binary' =
-          kind === 'playwright_crawl' ? 'typescript' : 'binary';
+        let jobLanguage: 'typescript' | 'javascript' | 'python' | 'binary' = 'binary';
         let payloadSummary = `${kind} · ${fileName || rawStagingUrl || targetFunction}`;
         const executionPayload: Record<string, unknown> = {
           projectName: fileName || 'opencode-direct',
@@ -3240,14 +3238,7 @@ export function createJediMcpTools(ctx: {
           executionPayload.packages = validated.packages;
           payloadSummary = `tool_install · ${validated.manager}: ${validated.packages.join(', ')}`;
         }
-        const validatedStagingUrl = kind === 'playwright_crawl' ? validateStagingUrl(rawStagingUrl) : undefined;
-        if (kind === 'playwright_crawl') {
-          if (!validatedStagingUrl) {
-            throw new McpInputError('Une URL http(s):// valide (stagingUrl) est requise pour playwright_crawl.');
-          }
-          requiredCapabilities = ['playwright'];
-          executionPayload.stagingUrl = validatedStagingUrl;
-        }
+        const validatedStagingUrl = validateStagingUrl(rawStagingUrl);
 
         const job = store.createWorkerJob({
           auditId: `opencode-${crypto.randomUUID().slice(0, 8)}`,

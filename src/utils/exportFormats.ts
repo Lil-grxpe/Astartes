@@ -332,7 +332,7 @@ export function formatMarkdownReport(audit: AuditRunResult): string {
     lines.push(`## Système 2 — Worker Lourd Externe (${audit.workerJobs.length} tâche(s))`);
     if (audit.consolidatedVerdict) {
       lines.push(
-        `- **Verdict consolidé (Système 1 + Système 2)** : ${audit.consolidatedVerdict.combinedPassed} réussi(s) / ${audit.consolidatedVerdict.combinedFailed} échec(s) · Ghidra=${audit.consolidatedVerdict.ghidraDecompiledCount} fn · Playwright=${audit.consolidatedVerdict.playwrightFindingsCount} sonde(s)`,
+        `- **Verdict consolidé (Système 1 + Système 2)** : ${audit.consolidatedVerdict.combinedPassed} réussi(s) / ${audit.consolidatedVerdict.combinedFailed} échec(s) · Ghidra=${audit.consolidatedVerdict.ghidraDecompiledCount} fn`,
       );
     }
     for (const wj of audit.workerJobs) {

@@ -603,7 +603,7 @@ export async function runFullAuditPipeline(request: OrchestratedAuditRequest): P
   });
   const webProbeReport: WebProbeReport | undefined = undefined;
 
-  // Post-analysis CVE recognition (OSV + NVD + Firecrawl local if enabled)
+  // Post-analysis CVE recognition (OSV + NVD)
   let cveFindings: CveFinding[] = [];
   let cveScanMeta: CveScanMeta | undefined;
   let cveDeepSources: WebGroundingSource[] = [];

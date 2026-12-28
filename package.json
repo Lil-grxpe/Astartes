@@ -14,7 +14,7 @@
     "docker:logs": "docker compose logs -f",
     "cli": "tsx cli/jedi.ts",
     "mcp": "tsx mcp/jedi-mcp-server.ts",
-    "test": "tsx --test server/*.test.ts src/data/*.test.ts src/utils/*.test.ts",
+    "test": "tsx --test server/*.test.ts src/utils/*.test.ts",
     "test:mcp": "tsx --test mcp/*.test.ts",
     "test:isolation": "bash scripts/test-isolation.sh",
     "test:isolation:static": "bash scripts/test-isolation.sh --static-only",
@@ -24,9 +24,7 @@
     "clean": "rm -rf dist server.js artifacts",
     "lint": "tsc --noEmit",
     "reference:generate": "node scripts/generate-reference.mjs",
-    "reference:check": "node scripts/generate-reference.mjs --check",
-    "bench": "tsx scripts/run-benchmark.ts",
-    "bench:skills": "tsx scripts/eval-skill-retrieval.ts"
+    "reference:check": "node scripts/generate-reference.mjs --check"
   },
   "dependencies": {
     "@babel/parser": "^8.1.7",

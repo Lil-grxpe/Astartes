@@ -1,1 +1,0 @@
-PASS	Wine exit 0 + MSI/DLL restitues (voir job.json et artifacts/manifest.json)

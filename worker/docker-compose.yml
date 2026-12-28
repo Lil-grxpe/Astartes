@@ -1,5 +1,5 @@
 # Configuration workers Jedi-REA allégée :
-#   - jedi-worker (par défaut) : image légère sans Chromium/Firecrawl/Wine/Ghidra.
+#   - jedi-worker (par défaut) : image légère sans Wine/Ghidra.
 #   - jedi-heavy-worker (--profile heavy) : Ghidra, JADX, apktool, Wine, Go, Rust, QEMU.
 #   - jedi-pwn-worker (--profile pwn) : réseau interne strict `pwn_net` (internal: true).
 

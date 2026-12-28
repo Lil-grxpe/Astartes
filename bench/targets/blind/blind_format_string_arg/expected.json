@@ -1,4 +1,0 @@
-{
-  "vulnerable": true,
-  "bugType": "format_string"
-}

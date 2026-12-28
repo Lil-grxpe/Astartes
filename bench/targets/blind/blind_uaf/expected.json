@@ -1,4 +1,0 @@
-{
-  "vulnerable": true,
-  "bugType": "use_after_free"
-}

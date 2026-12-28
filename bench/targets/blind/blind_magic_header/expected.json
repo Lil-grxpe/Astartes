@@ -1,4 +1,0 @@
-{
-  "vulnerable": true,
-  "bugType": "heap_overflow"
-}

@@ -1,8 +1,0 @@
-{
-  "vulnerable": true,
-  "bugType": "stack_overflow",
-  "compile": {
-    "source": "main.c",
-    "flags": ["-O2", "-s", "-fPIE", "-pie", "-Wl,-z,relro,-z,now", "-std=gnu11"]
-  }
-}

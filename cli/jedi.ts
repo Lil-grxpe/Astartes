@@ -389,7 +389,7 @@ async function main(): Promise<void> {
   }
 
   if (command === 'research-tools') {
-    console.error('La commande research-tools (Firecrawl/web externe) a été retirée du noyau léger Jedi-REA.');
+    console.error('La commande research-tools (recherche web externe) a été retirée du noyau léger Jedi-REA.');
     process.exitCode = 1;
     return;
   }

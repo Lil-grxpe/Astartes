@@ -1,6 +1,0 @@
-{
-  "kind": "ghidra_decompile",
-  "artifactId": "d1eaf9a5-3c71-41ac-9039-09cee1923c48",
-  "fileName": "toy.elf",
-  "targetFunction": "check_password"
-}
